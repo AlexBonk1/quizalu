@@ -1,8 +1,16 @@
+using Quizalu.Server.Domain.Services;
+using Quizalu.Server.Extensions;
+using Quizalu.Server.Domain.Services;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+
+//domain services
+builder.Services.AddDomainServices();
+
 builder.Services.AddOpenApi();
 
 builder.Services.AddEndpointsApiExplorer();
@@ -28,6 +36,11 @@ if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
+
+app.MapPost("/stemming", ([FromQuery] string word, IAnswerNormalizerService normalizer) => {
+        
+    return normalizer.Normalize(word);
+});
 
 app.UseHttpsRedirection();
 

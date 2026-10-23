@@ -119,11 +119,10 @@ public class GameRoom
         {
             return Error.NotFound("GameRoom.NoCurrentQuestion", "No current question available.");
         }
-        var state = new ActiveQuestionState(question.CorrectAnswer, question.Cost,1);
+        var state = new ActiveQuestionState(question.Answer,question.NormalizedAnswer, question.Cost,1);
         return state;
 
     }
-
     public ErrorOr<Success> LoadNextQuestionChunk(IEnumerable<Question> newQuestions)
     {
         if (Options.FiniteQuestions && _questions.Any())
@@ -146,7 +145,7 @@ public class GameRoom
         return Result.Success;
     }
 
-    public ErrorOr<int> AcceptAnswer(Guid playerId, string submittedAnswer, IAnswerCheckerService checker)
+    public ErrorOr<int> AcceptAnswer(Guid playerId, string submittedAnswer, IAnswerCheckerService checker, IAnswerNormalizerService normalizer)
     {
         if (State != GameState.InProgress)
             return Error.Validation("Game.NotInProgress", "Игра не идет.");
@@ -156,11 +155,10 @@ public class GameRoom
             return Error.NotFound("Player.NotFound", "Игрок не найден в комнате.");
         if (CurrentQuestionState == null)
             return Error.NotFound("Game.NoActiveQuestion", "Нет активного вопроса для проверки ответа.");
-        bool isCorrect = checker.CheckAnswer(CurrentQuestionState, submittedAnswer);
+        bool isCorrect = checker.CheckAnswer(CurrentQuestionState.NormalizedAnswer, submittedAnswer,normalizer);
 
         if (!isCorrect)
         {
-            // За неверный ответ можно ничего не давать или штрафовать
             return 0; 
         }
 

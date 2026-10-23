@@ -5,17 +5,20 @@ public class ActiveQuestionState
     public int BasePoints { get; private set; } = 1;
     public int HintPenalty { get; private set; } = 1;
     public string CorrectAnswer { get; private set; }
+    public string NormalizedAnswer { get; private set; }
     private int _hintCount = 0;
     private int RawWordLenght => CorrectAnswer
     .Where(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c)).Count(); 
-    private const int MaxHints = 4;
+    public int MaxHints = 4;
     private List<int> revealedLetterIndices = new List<int>();
     private HashSet<int> openedLetters = new HashSet<int>();
-    public ActiveQuestionState(string correctAnswer, int basePoints = 1, int hintPenalty = 1)
+    public ActiveQuestionState(string correctAnswer, string normalizedAnswer, int basePoints = 1, int hintPenalty = 1, int maxHints = 4)
     {
         this.CorrectAnswer = correctAnswer;
+        this.NormalizedAnswer = normalizedAnswer;
         BasePoints = basePoints;
         HintPenalty = hintPenalty;
+        MaxHints = maxHints;
         FillIndices();
     }
     private void FillIndices()
@@ -42,7 +45,7 @@ public class ActiveQuestionState
 /// </summary>
     public bool IsCorrectAnswer(string answer)
     {
-        return CorrectAnswer == answer;
+        return NormalizedAnswer == answer;
     }
     public string GetHint()
     {
@@ -51,7 +54,7 @@ public class ActiveQuestionState
         {
             return CorrectAnswer;
         }
-        for(int i =0; i< _hintCount*RawWordLenght/4; i++)
+        for(int i =0; i< _hintCount*RawWordLenght/MaxHints; i++)
         {
             if (i < revealedLetterIndices.Count)
             {
@@ -70,7 +73,7 @@ public class ActiveQuestionState
             }
             else
             {
-                hintBuilder.Append(' ');
+                hintBuilder.Append(CorrectAnswer[i]);
             }
         }
 

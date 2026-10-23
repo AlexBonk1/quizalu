@@ -135,27 +135,61 @@ public class DomainTests
         Assert.Equal(p2.Id, winnerId);
     }
 
-    // 9. Подсказки: слово из 1 буквы
-    [Fact]
-    public void ActiveQuestionState_SingleLetterWord_HintsBehavior()
-    {
-        var state = new ActiveQuestionState("А", basePoints: 10, hintPenalty: 2);
-        
-        string hint1 = state.GetHint();
-        string hint2 = state.GetHint();
-        string hint3 = state.GetHint();
-        string hint4 = state.GetHint();
-        string hint5 = state.GetHint(); // Больше 4 возвращает полное слово
+        // 9. Подсказки: слово из 1 буквы (проверка разного количества подсказок MaxHints)
+        [Theory]
+        [InlineData(2)]
+        [InlineData(4)]
+        [InlineData(8)]
+        public void ActiveQuestionState_SingleLetterWord_CustomMaxHintsBehavior(int maxHints)
+        {
+            var state = new ActiveQuestionState("A","a", basePoints: 10, hintPenalty: 2, maxHints: maxHints);
 
-        Assert.Equal("А", hint5);
+            // Запрашиваем подсказки до достижения maxHints - 1
+            for (int i = 0; i < maxHints; i++)
+            {
+                var hint = state.GetHint();
+                Assert.Equal("_", hint);
+            }
+
+            // При достижении или превышении maxHints возвращается полный ответ
+            var finalHint = state.GetHint();
+            Assert.Equal("A", finalHint);
+        }
+
+    // 16. Проверка полной валидации вопроса с начислением очков игроку
+    [Fact]
+    public void ActiveQuestionState_AnswerValidationAndScoringFlow()
+    {
+        var state = new ActiveQuestionState("Ответ","ответ", basePoints: 10, hintPenalty: 3);
+        var player = new Player(Guid.NewGuid(), "Player1", "url");
+
+        // Игрок запрашивает подсказку
+        state.GetHint(); // _тве_ (hintCount = 1)
+        int currentReward = state.CalculateCurrentReward(); // 10 - 3*1 = 7
+        Assert.Equal(7, currentReward);
+
+        // Проверяем неправильный ответ
+        bool isWrong = state.IsCorrectAnswer("Неправильно");
+        Assert.False(isWrong);
+
+        // Проверяем правильный ответ(здесь мы используем нормализованную версию ответа)
+        bool isCorrect = state.IsCorrectAnswer("ответ");
+        Assert.True(isCorrect);
+
+        if (isCorrect)
+        {
+            player.AddPoints(currentReward);
+        }
+
+        Assert.Equal(7, player.Score);
     }
 
     // 10. Подсказки: слово из 30 букв
     [Fact]
     public void ActiveQuestionState_ThirtyLetterWord_HintsBehavior()
     {
-        var word = new string('А', 30);
-        var state = new ActiveQuestionState(word, basePoints: 100, hintPenalty: 10);
+        var word = new string('A', 30);
+        var state = new ActiveQuestionState(word, "a", basePoints: 100, hintPenalty: 10);
 
         string hint1 = state.GetHint();
         string hint2 = state.GetHint();
@@ -172,7 +206,7 @@ public class DomainTests
     {
         var singleWord50 = new string('Б', 50);
         var sentence = $"{singleWord50} {singleWord50} {singleWord50} {singleWord50}";
-        var state = new ActiveQuestionState(sentence, basePoints: 200, hintPenalty: 20);
+        var state = new ActiveQuestionState(sentence, "mock", basePoints: 200, hintPenalty: 20);
 
         for (int i = 0; i < 4; i++)
         {
@@ -187,7 +221,7 @@ public class DomainTests
     [Fact]
     public void ActiveQuestionState_CalculateCurrentReward_DecreasesWithHints()
     {
-        var state = new ActiveQuestionState("Космос", basePoints: 10, hintPenalty: 3);
+        var state = new ActiveQuestionState("Космос", "космос", basePoints: 10, hintPenalty: 3);
 
         // Без подсказок
         Assert.Equal(10, state.CalculateCurrentReward());
@@ -213,10 +247,10 @@ public class DomainTests
     [Fact]
     public void ActiveQuestionState_IsCorrectAnswer_ValidatesCorrectly()
     {
-        var state = new ActiveQuestionState("Программирование");
+        var state = new ActiveQuestionState("Программирование", "программирование");
 
-        Assert.True(state.IsCorrectAnswer("Программирование"));
-        Assert.False(state.IsCorrectAnswer("программирование"));
+        Assert.True(state.IsCorrectAnswer("программирование"));
+        Assert.False(state.IsCorrectAnswer("праграммирования"));
         Assert.False(state.IsCorrectAnswer("Другой ответ"));
     }
 
@@ -242,4 +276,17 @@ public class DomainTests
         Assert.True(result.IsSuccess);
         Assert.Equal(GameState.NeedsMoreQuestions, room.State);
     }
+
+    [Fact]
+    public void GetNextHint_WithPunctuation_PreservesPunctuation()
+    {
+        var state = new ActiveQuestionState("Ой, мороз, мороз!","mock", basePoints: 10, hintPenalty: 2);
+        // state.Initialize("Ой, мороз, мороз!");
+
+        var hint1 = state.GetHint();
+
+        Assert.Contains(",", hint1);
+        Assert.Contains("!", hint1);
+    }
+
 }
