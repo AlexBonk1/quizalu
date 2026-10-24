@@ -1,8 +1,8 @@
-using System.Data;
+using System.Data.Common;
 using ErrorOr;
 namespace Quizalu.Server.Abstractions;
 
 public interface IDbConnectionService
 {
-    Task<ErrorOr<IDbConnection>> GetOpenConnectionAsync();
+    Task<DbConnection> CreateConnectionAsync();
 }

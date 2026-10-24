@@ -1,9 +1,11 @@
 using Quizalu.Server.Domain.Services;
 using Quizalu.Server.Extensions;
-using Quizalu.Server.Domain.Services;
 using Microsoft.AspNetCore.Mvc;
-using StackExchange.Redis;
-
+using Quizalu.Server.Abstractions;
+using Quizalu.Server.Hubs;
+using Quizalu.Server.Features.Users;
+using Quizalu.Server.Features.Categories;
+using FluentValidation;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -12,16 +14,23 @@ var builder = WebApplication.CreateBuilder(args);
 //domain services
 builder.Services.AddDomainServices();
 
+builder.Services.AddApplication();
+builder.Services.AddRepositories();
+builder.AddInfrastructureServices();
+
+builder.ApplyMigrations();
+
+
 builder.Services.AddOpenApi();
-
-builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddEndpointsApiExplorer();
 
-builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
-{
-    var configuration = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
-    return ConnectionMultiplexer.Connect(configuration);
-});
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+
+builder.Services.AddValidatorsFromAssembly(typeof(Program).Assembly);
+builder.Services.AddSignalR();
+
 
 
 // builder.Services.AddCors(options =>
@@ -40,6 +49,13 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 
 var app = builder.Build();
 
+
+
+using(var scope = app.Services.CreateScope())
+{
+    var connectionService = scope.ServiceProvider.GetRequiredService<IDbConnectionService>();
+    using var connectionResult = await connectionService.CreateConnectionAsync();   
+}
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -51,39 +67,24 @@ app.MapPost("/stemming", ([FromQuery] string word, IAnswerNormalizerService norm
     return normalizer.Normalize(word);
 });
 
+
+app.MapEndpoints();
+
+app.MapHub<GameHub>("/hubs/game");
+
+// app.MapQuestionEndpoints();
+// app.MapUserEndpoints();
+// app.MapCategoryEndpoints();
+
 app.UseHttpsRedirection();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
     app.MapGet("/", async (context) => context.Response.Redirect("/swagger"));
-    // 3. Подключаем красивый UI от Scalar
 }
 
 
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}

@@ -1,9 +1,11 @@
+using ErrorOr;
+
 namespace Quizalu.Server.Abstractions;
 
 public interface IAuthService
 {
-   Task<bool> IsUserAuthenticatedAsync(Guid userId);
-   Task RegisterUserAsync(string username, string password);
-   Task LoginUserAsync(string username, string password);
-   Task LogoutUserAsync(Guid userId);
+   Task<ErrorOr<bool>> IsUserAuthenticatedAsync(Guid userId);
+   Task<ErrorOr<string>> RegisterUserAsync(string username, string password);
+   Task<ErrorOr<string>> LoginUserAsync(string username, string password);
+   Task<ErrorOr<Success>> LogoutUserAsync(Guid userId);
 }

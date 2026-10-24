@@ -20,11 +20,11 @@ services:
     volumes:
       - ${PG_SCRIPTS_DIR}:/docker-entrypoint-initdb.d 
       - postgres-data:/var/lib/postgresql
-      - ${PG_CONFIG_DIR}:/etc/postgresql.conf:ro
-    command:
-      - "postgres"
-      - "-c"
-      - "config_file=/etc/postgresql.conf"
+      # - ${PG_CONFIG_DIR}:/etc/postgresql.conf:ro
+    # command:
+    #   - "postgres"
+    #   - "-c"
+    #   - "config_file=/etc/postgresql.conf"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
@@ -37,9 +37,9 @@ services:
     restart: unless-stopped
     ports:
       - "6379:6379"
-    volumes:  
-      - ${REDIS_CONFIG_DIR}:/usr/local/etc/redis/redis.conf:ro
-    command: redis-server /usr/local/etc/redis/redis.conf
+    # volumes:  
+      # - ${REDIS_CONFIG_DIR}:/usr/local/etc/redis/redis.conf:ro
+    # command: redis-server /usr/local/etc/redis/redis.conf
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping"]
       interval: 10s
