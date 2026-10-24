@@ -6,6 +6,9 @@ using Quizalu.Server.Hubs;
 using Quizalu.Server.Features.Users;
 using Quizalu.Server.Features.Categories;
 using FluentValidation;
+using OpenTelemetry.Trace;
+using Npgsql;
+using OpenTelemetry.Metrics;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -22,8 +25,25 @@ builder.ApplyMigrations();
 
 
 builder.Services.AddOpenApi();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen( options => {
+    options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
+});
+
 builder.Services.AddEndpointsApiExplorer();
+
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing =>
+    {
+        tracing.AddAspNetCoreInstrumentation() // Отслеживает все входящие HTTP-запросы
+               .AddNpgsql()                    // Отслеживает все SQL-запросы к PostgreSQL
+               .AddRedisInstrumentation()            // Отслеживает все команды Redis
+               .AddOtlpExporter();             // Отправляет данные в систему мониторинга
+    })
+    .WithMetrics(metrics =>
+    {
+        metrics.AddAspNetCoreInstrumentation() 
+               .AddOtlpExporter();
+    });
 
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
