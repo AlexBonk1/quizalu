@@ -1,0 +1,71 @@
+version: '3.9'
+
+# ПЛОХОЙ ПРОДОВСКИЙ ДОКЕР-КОМПОЗ, НО ДЛЯ РАЗРАБОТКИ ПОДХОДИТ
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: quiz_postgres_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD:  # Поменяйте на свой
+      POSTGRES_DB: quiz_db
+    ports:
+      - "5432:5432" # Открываем порт для DBeaver / Rider
+    volumes:
+      - ${PG_SCRIPTS_DIR}:/docker-entrypoint-initdb.d 
+      - postgres-data:/var/lib/postgresql
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+  redis:
+    image: redis:7-alpine
+    container_name: quiz_redis_dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379" # Открываем порт для Another Redis Desktop Manager
+    command: >
+      redis-server 
+      --save "" 
+      --appendonly no 
+      --maxmemory 100mb 
+      --maxmemory-policy allkeys-lru
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 150M
+## ПОТРОГАТЬ НО В ДРУГОЙ ИТЕРАЦИИ
+  postgres_exporter:
+    container_name: exporter_container
+    image: prometheuscommunity/postgres-exporter:v0.10.1
+    environment:
+      DATA_SOURCE_URI: "postgres:5432/habrdb?sslmode=disable"
+      DATA_SOURCE_USER: "habrpguser"
+      DATA_SOURCE_PASS: "pgpwd4habr"
+      PG_EXPORTER_EXTEND_QUERY_PATH: "/etc/postgres_exporter/queries.yaml"
+    volumes:
+      - ./queries.yaml:/etc/postgres_exporter/queries.yaml:ro
+    ports:
+      - "9187:9187"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.2'
+          memory: 500M
+    networks:
+      - postgres
+networks:
+  default:
+    driver: bridge
+    name: educational-app-network
+

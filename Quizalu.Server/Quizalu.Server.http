@@ -1,6 +1,0 @@
-@Quizalu.Server_HostAddress = http://localhost:5181
-
-GET {{Quizalu.Server_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

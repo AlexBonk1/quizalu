@@ -1,0 +1,54 @@
+version: '3.9'
+
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+services:
+  db:
+    image: postgres:18.6-alpine3.24
+    container_name: quiz_postgres_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}  # Поменяйте на свой
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ${PG_SCRIPTS_DIR}:/docker-entrypoint-initdb.d 
+      - postgres-data:/var/lib/postgresql
+      - ${PG_CONFIG_DIR}:/etc/postgresql.conf:ro
+    command:
+      - "postgres"
+      - "-c"
+      - "config_file=/etc/postgresql.conf"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+  redis:
+    image: redis:8.10.2-alpine3.23
+    container_name: quiz_redis_dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:  
+      - ${REDIS_CONFIG_DIR}:/usr/local/etc/redis/redis.conf:ro
+    command: redis-server /usr/local/etc/redis/redis.conf
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  default: 
+   driver: bridge
+   name: quizalu-network
+
