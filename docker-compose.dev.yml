@@ -46,7 +46,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    ports:
+      - "16686:16686" # UI для просмотра в браузере
+      - "4317:4317"
 networks:
   default: 
    driver: bridge
