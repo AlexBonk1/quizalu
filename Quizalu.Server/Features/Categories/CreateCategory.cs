@@ -1,14 +1,16 @@
 using ErrorOr;
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Quizalu.Server.Abstractions;
-using Quizalu.Server.Abstractions.Repositories;
 using Quizalu.Server.Domain;
 
 namespace Quizalu.Server.Features.Categories;
 
+using Dapper;
+using Quizalu.Server.Extensions;
 public class CreateCategory : IEndpoint
 {
     public record Request(string Name);
@@ -21,21 +23,25 @@ public class CreateCategory : IEndpoint
         }
     }
 
-    public void MapEndpoint(IEndpointRouteBuilder app)
+    const string sql = @"INSERT INTO categories (name) VALUES (@Name) RETURNING id";
+    public async Task<ErrorOr<Created>> Handle(Request req, IValidator<Request> validator, 
+         IDbConnectionService connection, CancellationToken ct)
     {
-        app.MapPost("/api/categories", async (Request req, ICategoryRepository repo,
-                                                 IValidator<Request> validator, CancellationToken ct) =>
-        {
-            var validationResult = await validator.ValidateAsync(req, ct);
-            if (!validationResult.IsValid)
-            {
-                var errors = validationResult.Errors.Select(e => Error.Validation(e.PropertyName, e.ErrorMessage)).ToList();
-                return Results.BadRequest(errors);
-            }
-
+            var conn = await connection.CreateConnectionAsync();
+        
             var category = new Category(req.Name);
-            var result = await repo.AddAsync(category, ct);
-            return result.Match(c => Results.Created($"/api/categories/{c.Name}", c), err => Results.BadRequest(err));
-        });
+            var result = await conn.ExecuteAsync(sql, new { Name = category.Name });
+
+            return Result.Created;
+    }
+        public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/categories", async (Request req, IValidator<Request> validator,
+         IDbConnectionService connection, CancellationToken ct) => 
+        {  
+            var result = await Handle(req, validator, connection, ct);
+            return result.ToResult();
+        })
+        .AddEndpointFilter<ValidationFilter<Request>>();
     }
 }

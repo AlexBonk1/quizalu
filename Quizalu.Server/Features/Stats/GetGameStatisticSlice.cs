@@ -7,6 +7,7 @@ namespace Quizalu.Server.Features.Stats;
 
 public static class GetGameStatisticSlice
 {
+    //Redis key: "game:{gameId}:statistic"
     public static void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/games/{id}/statistic", async (string id) =>

@@ -23,6 +23,4 @@ public class NpSqlService : IDbConnectionService
         _logger.LogInformation("Database connection opened successfully.");
         return connection;
     }  
-
-    // Add methods to interact with the database using _connectionString
 }

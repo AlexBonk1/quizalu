@@ -1,20 +1,36 @@
 using ErrorOr;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Quizalu.Server.Abstractions;
-using Quizalu.Server.Abstractions.Repositories;
+using Quizalu.Server.Extensions;
 
 namespace Quizalu.Server.Features.Categories;
 
+using Dapper;
+
 public class GetAllCategories : IEndpoint
 {
+    public record Response(Guid Id, string Name);
+
+    const string sql = @"SELECT id, name FROM categories";
+
+    public async Task<ErrorOr<IEnumerable<Response>>> Handle(
+        IDbConnectionService connectionService, 
+        CancellationToken ct)
+    {
+        var conn = await connectionService.CreateConnectionAsync();
+        
+        var categories = await conn.QueryAsync<Response>(sql);
+
+        return categories.ToList();
+    }
+
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/categories", async (ICategoryRepository repo, CancellationToken ct) =>
+        app.MapGet("/api/categories", async (
+            IDbConnectionService connectionService, 
+            CancellationToken ct) =>
         {
-            var result = await repo.GetAllAsync(ct);
-            return result.Match(Results.Ok, err => Results.BadRequest(err));
+            var result = await Handle(connectionService, ct);
+            return result.ToResult(Results.Ok);
         });
     }
 }

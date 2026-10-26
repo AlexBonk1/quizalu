@@ -1,8 +1,5 @@
 using ErrorOr;
 using FluentValidation;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Quizalu.Server.Abstractions;
 
 namespace Quizalu.Server.Features.Users;

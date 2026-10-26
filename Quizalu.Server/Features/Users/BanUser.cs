@@ -7,6 +7,8 @@ using Quizalu.Server.Abstractions;
 
 namespace Quizalu.Server.Features.Users;
 
+
+// This endpoint is responsible for banning a user. It accepts a user ID and a reason for the ban, validates the input, and returns an appropriate response.
 public class BanUser : IEndpoint
 {
     public record Request(Guid UserId, string Reason);

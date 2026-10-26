@@ -7,6 +7,7 @@ namespace Quizalu.Server.Features.Stats;
 
 public static class GetUserStatisticSlice
 {
+    //PG caching in Redis by 10 min
     public static void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/users/{id}/statistic", async (Guid id) =>

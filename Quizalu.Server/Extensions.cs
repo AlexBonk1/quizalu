@@ -1,10 +1,10 @@
 using System.Reflection;
 using DbUp;
+using ErrorOr;
+using FluentValidation.Results;
 using Quizalu.Server.Abstractions;
-using Quizalu.Server.Abstractions.Repositories;
 using Quizalu.Server.Domain.Services;
 using Quizalu.Server.Infrastructure;
-using Quizalu.Server.Repositories;
 using StackExchange.Redis;
 namespace Quizalu.Server.Extensions;
 public static class DIextensions
@@ -14,17 +14,6 @@ public static class DIextensions
         services.AddScoped<IAnswerCheckerService, AnswerCheckerService>();
         services.AddScoped<IAnswerNormalizerService, AnswerNormalizerService>();
         
-    }
-
-    public static void AddApplication(this IServiceCollection services)
-    {
-    }
-
-    public static void AddRepositories(this IServiceCollection services)
-    {
-        services.AddScoped<IUserRepository, UserRepository>();
-        services.AddScoped<ICategoryRepository, CategoryRepository>();
-        services.AddScoped<IQuestionRepository, QuestionRepository>();
     }
     public static void AddInfrastructureServices(this WebApplicationBuilder builder)
     {
@@ -41,6 +30,11 @@ public static class DIextensions
             return new NpSqlService(connectionString!, logger);
         }
         );
+        builder.Services.AddScoped<ITokenService, TokenService>(provider =>
+        {
+            var logger = provider.GetRequiredService<ILogger<TokenService>>();
+            return new TokenService(builder.Configuration["JWT_token:JWT_Secret"] ?? throw new InvalidOperationException("JWT secret not found."), TimeSpan.FromHours(1));
+        });
     }
 
         public static void ApplyMigrations(this WebApplicationBuilder builder)
@@ -76,5 +70,112 @@ public static class DIextensions
         }
 
         return app;
+    }
+}
+
+public static class FluentValidationExtensions
+{
+    public static List<Error> ToErrorOr(this ValidationResult results)
+    {
+        var errors = results.Errors
+            .Select(failure => Error.Validation(
+                code: failure.PropertyName,
+                description: failure.ErrorMessage
+            )).ToList();
+        return errors;
+    }
+}
+public static class ErrorOrExtensions
+{
+
+   public static IResult ToResult<T>(this ErrorOr<T> result, Func<T, IResult> onSuccess)
+    {
+        return result.IsError 
+            ? result.Errors.ToProblemDetails() 
+            : onSuccess(result.Value);
+    }
+
+    // 2. Перегрузка для встроенного типа Success (обычно 200 OK без тела)
+    public static IResult ToResult(this ErrorOr<Success> result)
+    {
+        return result.IsError 
+            ? result.Errors.ToProblemDetails() 
+            : Results.Ok();
+    }
+
+    // 3. Перегрузка для Created (201 Created). Опционально можно передать URL нового ресурса
+    public static IResult ToResult(this ErrorOr<Created> result, string? uri = null)
+    {
+        return result.IsError 
+            ? result.Errors.ToProblemDetails() 
+            : Results.Created(uri, null);
+    }
+
+    // 4. Перегрузка для Updated (Обычно 204 No Content, так как данные уже есть у клиента)
+    public static IResult ToResult(this ErrorOr<Updated> result)
+    {
+        return result.IsError 
+            ? result.Errors.ToProblemDetails() 
+            : Results.NoContent();
+    }
+
+    // 5. Перегрузка для Deleted (204 No Content)
+    public static IResult ToResult(this ErrorOr<Deleted> result)
+    {
+        return result.IsError 
+            ? result.Errors.ToProblemDetails() 
+            : Results.NoContent();
+    }
+    public static IResult ToProblemDetails(this List<Error> errors)
+    {
+        if (errors.Count == 0)
+        {
+            return Results.Problem();
+        }
+
+        if (errors.All(e => e.Type == ErrorType.Validation))
+        {
+            return ValidationProblem(errors);
+        }
+
+        var firstError = errors[0];
+
+        var statusCode = firstError.Type switch
+        {
+            ErrorType.NotFound => StatusCodes.Status404NotFound,
+            ErrorType.Validation => StatusCodes.Status400BadRequest,
+            ErrorType.Conflict => StatusCodes.Status409Conflict,
+            ErrorType.Unauthorized => StatusCodes.Status401Unauthorized,
+            ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+            _ => StatusCodes.Status500InternalServerError
+        };
+
+        return Results.Problem(
+            statusCode: statusCode,
+            title: firstError.Description,
+            extensions: new Dictionary<string, object?>
+            {
+                { "errorCodes", errors.Select(e => e.Code) } // Отдаем фронтенду коды ошибок для локализации
+            });
+    }
+
+    private static IResult ValidationProblem(List<Error> errors)
+    {
+        var modelStateDictionary = new Dictionary<string, string[]>();
+
+        foreach (var error in errors)
+        {
+            if (!modelStateDictionary.ContainsKey(error.Code))
+            {
+                modelStateDictionary[error.Code] = [error.Description];
+            }
+            else
+            {
+                modelStateDictionary[error.Code] = 
+                    [.. modelStateDictionary[error.Code], error.Description];
+            }
+        }
+
+        return Results.ValidationProblem(modelStateDictionary);
     }
 }

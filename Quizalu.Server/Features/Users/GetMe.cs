@@ -6,6 +6,7 @@ using Quizalu.Server.Abstractions;
 
 namespace Quizalu.Server.Features.Users;
 
+//me in pg
 public class GetMe : IEndpoint
 {
     public record Response(Guid Id, string Name, decimal Balance, string AvatarUrl);

@@ -3,22 +3,18 @@ using Quizalu.Server.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Quizalu.Server.Abstractions;
 using Quizalu.Server.Hubs;
-using Quizalu.Server.Features.Users;
-using Quizalu.Server.Features.Categories;
 using FluentValidation;
 using OpenTelemetry.Trace;
 using Npgsql;
 using OpenTelemetry.Metrics;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
+using Microsoft.Extensions.Caching.Hybrid;
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-
-//domain services
 builder.Services.AddDomainServices();
 
-builder.Services.AddApplication();
-builder.Services.AddRepositories();
 builder.AddInfrastructureServices();
 
 builder.ApplyMigrations();
@@ -27,6 +23,25 @@ builder.ApplyMigrations();
 builder.Services.AddOpenApi();
 builder.Services.AddSwaggerGen( options => {
     options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
+});
+
+builder.Services.AddAuthentication(cfg => {
+    cfg.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    cfg.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    cfg.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+}).AddJwtBearer(x => {
+    x.RequireHttpsMetadata = false;
+    x.SaveToken = false;
+    x.TokenValidationParameters = new TokenValidationParameters {
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(
+            Encoding.UTF8
+            .GetBytes(builder.Configuration["JWT_token:JWT_Secret"])
+        ),
+        ValidateIssuer = false,
+        ValidateAudience = false,
+        ClockSkew = TimeSpan.Zero
+    };
 });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -45,10 +60,26 @@ builder.Services.AddOpenTelemetry()
                .AddOtlpExporter();
     });
 
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration = builder.Configuration.GetConnectionString("Redis");
+    options.InstanceName = "quizalu_cache:"; 
+});
+
+#pragma warning disable EXTEXP0018 // Отключаем предупреждение экспериментальной фичи (для ранних сборок .NET 9)
+builder.Services.AddHybridCache(options =>
+{
+    options.MaximumPayloadBytes = 1024 * 1024; 
+    
+    options.DefaultEntryOptions = new HybridCacheEntryOptions
+    {
+        Expiration = TimeSpan.FromHours(1), 
+        LocalCacheExpiration = TimeSpan.FromMinutes(5) 
+    };
+});
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
-
-builder.Services.AddValidatorsFromAssembly(typeof(Program).Assembly);
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 builder.Services.AddSignalR();
 
 
@@ -69,18 +100,14 @@ builder.Services.AddSignalR();
 
 var app = builder.Build();
 
-
+app.UseAuthentication();
+app.UseAuthorization();
 
 using(var scope = app.Services.CreateScope())
 {
     var connectionService = scope.ServiceProvider.GetRequiredService<IDbConnectionService>();
-    using var connectionResult = await connectionService.CreateConnectionAsync();   
 }
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+
 
 app.MapPost("/stemming", ([FromQuery] string word, IAnswerNormalizerService normalizer) => {
         
@@ -101,6 +128,7 @@ app.UseHttpsRedirection();
 
 if (app.Environment.IsDevelopment())
 {
+    app.MapOpenApi();
     app.UseSwagger();
     app.UseSwaggerUI();
     app.MapGet("/", async (context) => context.Response.Redirect("/swagger"));
