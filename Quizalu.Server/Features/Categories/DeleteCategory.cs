@@ -29,12 +29,6 @@ public class DeleteCategory : IEndpoint
         IDbConnectionService connectionService, 
         CancellationToken ct)
     {
-        var validationResult = await validator.ValidateAsync(req, ct);
-        if (!validationResult.IsValid)
-        {
-            return validationResult.ToErrorOr();
-        }
-
         var conn = await connectionService.CreateConnectionAsync();
 
         var existingId = await conn.QueryFirstOrDefaultAsync<Guid?>(sqlSelect, new { req.Id });
@@ -60,6 +54,6 @@ public class DeleteCategory : IEndpoint
             var result = await Handle(req, validator, connectionService, ct);
             
             return result.ToResult();
-        });
+        }).AddEndpointFilter<ValidationFilter<Request>>();
     }
 }

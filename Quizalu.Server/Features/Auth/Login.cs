@@ -5,54 +5,75 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Quizalu.Server.Abstractions;
+using Quizalu.Server.Extensions;
 
 namespace Quizalu.Server.Features.Auth;
 
 public class Login : IEndpoint
 {
-    public record Request(string Provider, string Username, string Password);
+    public record Request(string Provider, string? Username, string? Email, string Password);
     public record Response(string Token);
     public class Validator : AbstractValidator<Request>
     {
         public Validator()
         {
             RuleFor(x => x.Provider).NotEmpty().WithMessage("Provider cannot be empty.");
-            RuleFor(x => x.Username).NotEmpty().WithMessage("Username cannot be empty.");
             RuleFor(x => x.Password).NotEmpty().WithMessage("Password cannot be empty.");
         }
     }
 
-    public async Task<ErrorOr<string>> HandleAsync(Request request, IAuthProvider authProvider,
+    public record Userdto
+    {
+        public Guid Id { get; init; }
+        public string[]? Roles { get; init; }
+    }
+    public async Task<ErrorOr<string>> HandleAsync(Request request,IEnumerable<IAuthProvider> authProviders,
                                  ITokenService tokenService,
                                  IDbConnectionService dbConnectionService,
                                  ILogger<Login> logger,
                                  CancellationToken cancellationToken)
     {
-        var authResult = await authProvider.AuthenticateAsync(request.Username, cancellationToken);
+        var authProvider = authProviders.FirstOrDefault(p => p.ProviderName == request.Provider);
+        if (authProvider == null)
+        {
+            return Error.Validation("Provider", "Invalid provider.");
+        }
+        //case
+        var credentials = System.Text.Json.JsonSerializer.Serialize(new { Email = request.Email, Name = request.Username, Password = request.Password });
+        var authResult = await authProvider.AuthenticateAsync(credentials, cancellationToken);
+
+
+
         if (authResult.IsError)
         {
             return authResult.Errors;
         }
         var dbConnection = await dbConnectionService.CreateConnectionAsync();
-        var user = await dbConnection.QuerySingleOrDefaultAsync<User>(
-            "SELECT * FROM users WHERE external_user_id = @ExternalUserId AND provider = @Provider",
-            new { ExternalUserId = authResult.Value.ExternalUserId, Provider = request.Provider });
-        
+        var user = await dbConnection.QuerySingleOrDefaultAsync<Userdto>(
+            "SELECT id AS Id ,roles AS Roles FROM users WHERE Id = @Id",
+                        new{ Id = authResult.Value.ExternalUserId });
 
-        var token = tokenService.GenerateToken(authResult.Value,roles: new string[] { "player" });
+        if (user == null)
+        {
+            return Error.NotFound("User", "User not found.");
+        }
+
+        var token = tokenService.GenerateToken(authResult.Value,roles: user.Roles);
         return token;
     }
-    public void MapEndpoint(IEndpointRouteBuilder app)
+        public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/auth/login", async (Request req, IValidator<Request> validator) =>
+        app.MapPost("/api/auth/login", async (Request request,IEnumerable<IAuthProvider> authProviders,
+                                 ITokenService tokenService,
+                                 IDbConnectionService dbConnectionService,
+                                 ILogger<Login> logger,
+                                 CancellationToken cancellationToken) =>
         {
-            var validationResult = await validator.ValidateAsync(req);
-            if (!validationResult.IsValid)
-            {
-                var errors = validationResult.Errors.Select(e => Error.Validation(e.PropertyName, e.ErrorMessage)).ToList();
-                return Results.BadRequest(errors);
-            }
-            return Results.Ok(new Response("jwt-token-stub"));
-        });
+            var result = await HandleAsync(request, authProviders, tokenService, dbConnectionService, logger, cancellationToken);
+
+            return result.ToResult((token) => Results.Ok(new Response(token)));
+        })
+        .WithTags("Auth")
+        .AddEndpointFilter<ValidationFilter<Request>>();
     }
 }

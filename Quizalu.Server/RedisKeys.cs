@@ -7,4 +7,5 @@ public static class RedisKeys
     public static string Answers(Guid gameId) => $"{Prefix}:game:{gameId}:stats";
 
     public static string Questions(Guid gameId) => $"{Prefix}:game:{gameId}:questions";
+    public static string CachePrefix => $"{Prefix}:cache";
 }

@@ -37,27 +37,11 @@ public class CreateGameSlice : IEndpoint
         CancellationToken ct)
     {
         var redisDb = connectionMultiplexer.GetDatabase();
-        
-        // 1. Создаем сущность (она в статусе Lobby)
+
+        //status : 
         var game = GameRoom.Create(req.Title, ownerId);
         game.UpdateOptions(req.Options);
-        
-
-        var cacheKey = $"questions:category:{req.Options.Category.Id}";
-        var questions = await cache.GetOrCreateAsync(cacheKey, async cancelToken => 
-        {
-            using var conn = await connectionService.CreateConnectionAsync();
-            const string sql = "SELECT * FROM questions WHERE category_id = @CategoryId";
-            var result = await conn.QueryAsync<Question>(sql, new { CategoryId = req.Options.Category.Id });
-            return result.ToList();
-        }, cancellationToken: ct);
-
-        var selectedQuestions = questions.OrderBy(x => Guid.NewGuid()).Take(req.Options.QuestionChunkSize);
-
-        var timeToLive = TimeSpan.FromHours(3);
-
-        var questionJson = System.Text.Json.JsonSerializer.Serialize(selectedQuestions);
-        await redisDb.StringSetAsync(RedisKeys.Questions(game.Id), questionJson, timeToLive); 
+    
 
         var lobbyEntries = new[]
         {
@@ -65,13 +49,21 @@ public class CreateGameSlice : IEndpoint
             new HashEntry("category_id", req.Options.Category.Id.ToString()),
             new HashEntry("max_players", req.Options.MaxPlayers),
             new HashEntry("current_players", 1),
-            new HashEntry("status", "Lobby")
+            new HashEntry("status", "Lobby"),
+            new HashEntry("owner_id", ownerId.ToString())
         };
+
+        var timeToLive = TimeSpan.FromHours(4); // Время жизни лобби в Redis
         await redisDb.HashSetAsync(RedisKeys.LobbySettings(game.Id), lobbyEntries);
         await redisDb.KeyExpireAsync(RedisKeys.LobbySettings(game.Id), timeToLive);
 
         await redisDb.SetAddAsync(RedisKeys.Lobbies, game.Id.ToString());
 
+        // Добавляем владельца в список игроков
+        var playersKey = RedisKeys.Scores(game.Id); 
+        await redisDb.SortedSetAddAsync(playersKey, ownerId.ToString(), 0);
+
+        await redisDb.KeyExpireAsync(playersKey, timeToLive);
         return new Response(game.Id);
     }
 
@@ -93,7 +85,7 @@ public class CreateGameSlice : IEndpoint
             
             return res.ToResult(data => Results.Ok(data)); 
         })
-        .AddEndpointFilter<ValidationFilter<Request>>();
-        // .RequireAuthorization(); // Эндпоинт доступен только залогиненным
+        .AddEndpointFilter<ValidationFilter<Request>>()
+        .RequireAuthorization(); // Эндпоинт доступен только залогиненным
     }
 }

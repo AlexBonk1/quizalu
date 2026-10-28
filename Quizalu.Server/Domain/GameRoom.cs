@@ -5,7 +5,7 @@ namespace Quizalu.Server.Domain;
 
 public enum GameState
 {
-    WaitingForPlayers,
+    Lobby,
     InProgress,
     NeedsMoreQuestions, 
     Finished
@@ -27,7 +27,7 @@ public class GameRoom
     public string Name { get; private set; }
     public RoomOptions Options { get; private set; }
     public Guid OwnerId { get; private set; }
-    public GameState State { get; private set; } = GameState.WaitingForPlayers;
+    public GameState State { get; private set; } = GameState.Lobby;
     private readonly List<Player> _players = new();
     public IReadOnlyCollection<Player> Players => _players.AsReadOnly();
     private readonly List<Question> _questions = new();
@@ -82,7 +82,7 @@ public class GameRoom
         if (requestedByPlayerId != OwnerId)
             return Error.Forbidden("GameRoom.Forbidden", "Only the owner can start the game.");
 
-        if (State != GameState.WaitingForPlayers)
+        if (State != GameState.Lobby)
             return Error.Validation("GameRoom.InvalidState", "Game is already in progress or finished.");
 
         if (!_questions.Any())

@@ -23,7 +23,7 @@ public class Register : IEndpoint
         }
     }
 
-    public async Task<ErrorOr<string>> HandleAsync([FromForm] Request request, 
+    public async Task<ErrorOr<string>> HandleAsync(Request request, 
                                 ITokenService tokenService, 
                                 IDbConnectionService dbConnectionService,
                                 ILogger<Register> logger,
@@ -43,7 +43,7 @@ public class Register : IEndpoint
         {
             return Error.Validation("Name", "A user with this name already exists.");
         }
-        var hashedPassword = PasswordHasher.Argon2idHash(request.Password);
+        var hashedPassword = PasswordHasher.HashPassword(request.Password);
         var roles = new string[] { "player" };
         var transaction = connection.BeginTransaction();
         try
@@ -77,6 +77,7 @@ public class Register : IEndpoint
             return result.ToResult((token) => Results.Ok(new Response(token)));
             
         }).AddEndpointFilter<ValidationFilter<Request>>()
+        .WithTags("Auth")
            .AllowAnonymous();
 }
 }

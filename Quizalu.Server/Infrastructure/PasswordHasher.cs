@@ -19,13 +19,17 @@ public static class PasswordHasher
         byte[] salt = DecodeUnpaddedBase64(saltB64);
         byte[] expectedHash = DecodeUnpaddedBase64(hashB64);
 
-        byte[] actualHash = Argon2idHash(password);
+        byte[] actualHash = Argon2idHash(password,salt);
 
         return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
     }
-    public static byte[] Argon2idHash(string password)
+
+    public static byte[] Argon2idHash(string password, byte[]? salt = null)
     {
-        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        if (salt == null)
+        {
+            salt = RandomNumberGenerator.GetBytes(16);
+        }
 
         using var argon2 = new Argon2id(Encoding.UTF8.GetBytes(password))
         {
@@ -35,6 +39,17 @@ public static class PasswordHasher
             Iterations = 2
         };
         return argon2.GetBytes(32);
+    }
+
+    public static string HashPassword(string password)
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        byte[] hash = Argon2idHash(password, salt);
+
+        string saltB64 = Convert.ToBase64String(salt).TrimEnd('=');
+        string hashB64 = Convert.ToBase64String(hash).TrimEnd('=');
+
+        return $"$argon2id$v=19$m=19456,t=2,p=1${saltB64}${hashB64}";
     }
 
     static byte[] DecodeUnpaddedBase64(string b64)

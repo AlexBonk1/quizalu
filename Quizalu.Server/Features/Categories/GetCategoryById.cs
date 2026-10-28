@@ -29,12 +29,7 @@ public class GetCategoryById : IEndpoint
         IDbConnectionService connectionService, 
         CancellationToken ct)
     {
-        var validationResult = await validator.ValidateAsync(req, ct);
-        if (!validationResult.IsValid)
-        {
-            return validationResult.ToErrorOr();
-        }
-
+        
         var conn = await connectionService.CreateConnectionAsync();
         var category = await conn.QueryFirstOrDefaultAsync<Response>(sql, new { req.Id });
 
@@ -57,6 +52,6 @@ public class GetCategoryById : IEndpoint
             var req = new Request(id);
             var result = await Handle(req, validator, connectionService, ct);
             return result.ToResult(Results.Ok);
-        });
+        }).AddEndpointFilter<ValidationFilter<Request>>();
     }
 }

@@ -2,7 +2,6 @@ using Quizalu.Server.Domain.Services;
 using Quizalu.Server.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Quizalu.Server.Abstractions;
-using Quizalu.Server.Hubs;
 using FluentValidation;
 using OpenTelemetry.Trace;
 using Npgsql;
@@ -11,6 +10,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.Extensions.Caching.Hybrid;
+using System.Security.Claims;
+using Quizalu.Server.Features.Gameplay;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDomainServices();
@@ -21,9 +22,8 @@ builder.ApplyMigrations();
 
 
 builder.Services.AddOpenApi();
-builder.Services.AddSwaggerGen( options => {
-    options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
-});
+
+builder.Services.AddSwagger();
 
 builder.Services.AddAuthentication(cfg => {
     cfg.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -40,7 +40,10 @@ builder.Services.AddAuthentication(cfg => {
         ),
         ValidateIssuer = false,
         ValidateAudience = false,
-        ClockSkew = TimeSpan.Zero
+        ClockSkew = TimeSpan.Zero,
+
+        RoleClaimType = ClaimTypes.Role, // или "role", в зависимости от того, как зашито в TokenService
+        NameClaimType = ClaimTypes.NameIdentifier
     };
 });
 

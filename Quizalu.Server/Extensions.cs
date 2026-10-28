@@ -2,18 +2,25 @@ using System.Reflection;
 using DbUp;
 using ErrorOr;
 using FluentValidation.Results;
+using Microsoft.OpenApi;
 using Quizalu.Server.Abstractions;
 using Quizalu.Server.Domain.Services;
+using Quizalu.Server.Features.Gameplay;
 using Quizalu.Server.Infrastructure;
 using StackExchange.Redis;
 namespace Quizalu.Server.Extensions;
 public static class DIextensions
 {
-    public static void AddDomainServices(this IServiceCollection services)
+        public static void AddDomainServices(this IServiceCollection services)
     {
         services.AddScoped<IAnswerCheckerService, AnswerCheckerService>();
         services.AddScoped<IAnswerNormalizerService, AnswerNormalizerService>();
         
+        // Регистрация слайсов игровой механики для хаба
+        services.AddTransient<JoinGame.Handler>();
+        services.AddTransient<StartGame.Handler>();
+        services.AddTransient<SubmitAnswer.Handler>();
+        services.AddTransient<EndGame.Handler>();
     }
     public static void AddInfrastructureServices(this WebApplicationBuilder builder)
     {
@@ -35,6 +42,10 @@ public static class DIextensions
             var logger = provider.GetRequiredService<ILogger<TokenService>>();
             return new TokenService(builder.Configuration["JWT_token:JWT_Secret"] ?? throw new InvalidOperationException("JWT secret not found."), TimeSpan.FromHours(1));
         });
+
+        builder.Services.AddScoped<IAuthProvider, PasswordAuthProvider>();
+        // builder.Services.AddScoped<IAuthProvider, GoogleAuthProvider>();
+        // builder.Services.AddScoped<IAuthProvider, TelegramAuthProvider>();
     }
 
         public static void ApplyMigrations(this WebApplicationBuilder builder)
@@ -70,6 +81,35 @@ public static class DIextensions
         }
 
         return app;
+    }
+}
+
+
+public static class SwaggerExtensions
+{
+    public static IServiceCollection AddSwagger(this IServiceCollection services)
+    {
+        services.AddSwaggerGen(c =>
+        {
+            c.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
+            c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+            {
+                Name = "Authorization",
+                Type = SecuritySchemeType.Http,
+                Scheme = "Bearer",
+                BearerFormat = "JWT",
+                In = ParameterLocation.Header,
+                Description = "Введите JWT токен в формате: Bearer {ваш_токен}"
+            });
+     c.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+
+     {
+
+     [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+
+        });
+        });
+        return services;
     }
 }
 
@@ -155,7 +195,7 @@ public static class ErrorOrExtensions
             title: firstError.Description,
             extensions: new Dictionary<string, object?>
             {
-                { "errorCodes", errors.Select(e => e.Code) } // Отдаем фронтенду коды ошибок для локализации
+                { "errorCodes", errors.Select(e => e.Code) }
             });
     }
 
