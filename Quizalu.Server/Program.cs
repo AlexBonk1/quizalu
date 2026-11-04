@@ -89,26 +89,22 @@ builder.Services.AddSignalR(options =>
     options.EnableDetailedErrors = true; // Включаем для дебага
 });
 
-
-// builder.Services.AddCors(options =>
-// {
-//     options.AddPolicy(name: FrontendCorsPolicy,
-//                       policy  =>
-//                       {
-//                           policy.WithOrigins("http://localhost:4200", "https://localhost:4200")
-//                            .AllowAnyHeader()
-//                             .AllowAnyMethod()
-//                                .AllowCredentials() 
-//               .SetIsOriginAllowedToAllowWildcardSubdomains();
-// });
-// });
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowAll", policy =>
+    {
+        policy.AllowAnyOrigin()
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
 
 
 var app = builder.Build();
 
 app.UseAuthentication();
 app.UseAuthorization();
-
+app.UseCors("AllowAll"); 
 using(var scope = app.Services.CreateScope())
 {
     var connectionService = scope.ServiceProvider.GetRequiredService<IDbConnectionService>();
@@ -125,6 +121,7 @@ app.MapEndpoints();
 
 app.MapHub<GameHub>("/hubs/game");
 
+app.UseCors(builder => builder.AllowAnyOrigin());
 app.UseHttpsRedirection();
 
 
