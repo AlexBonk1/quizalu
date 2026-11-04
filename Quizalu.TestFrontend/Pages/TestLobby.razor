@@ -1,0 +1,189 @@
+@page "/testlobby"
+@using Microsoft.AspNetCore.SignalR.Client
+@inject HttpClient Http
+@inject IBrowserLocalStorage LocalStorage
+@* @implements IAsyncDisposable *@
+
+<div class="container mt-4">
+    <h3>Тест: Создание лобби и SignalR</h3>
+
+    <div class="card mb-4 p-3 shadow-sm">
+        <h4>1. Создать игру (API POST /api/games)</h4>
+        <EditForm Model="createGameRequest" OnValidSubmit="CreateGameAsync">
+            <div class="mb-2">
+                <label>Название игры (Title):</label>
+                <InputText class="form-control" @bind-Value="createGameRequest.Title" />
+            </div>
+            <div class="mb-2">
+                <label>Максимум игроков (MaxPlayers):</label>
+                <InputNumber class="form-control" @bind-Value="createGameRequest.Options.MaxPlayers" />
+            </div>
+            <div class="mb-2">
+                <label>Время на вопрос (QuestionTimeLimit):</label>
+                <InputNumber class="form-control" @bind-Value="createGameRequest.Options.QuestionTimeLimit" />
+            </div>
+            <div class="mb-2">
+                <label>Размер чанка (QuestionChunkSize):</label>
+                <InputNumber class="form-control" @bind-Value="createGameRequest.Options.QuestionChunkSize" />
+            </div>
+            <div class="mb-2">
+                <label>ID категории (Category ID Guid):</label>
+                <InputText class="form-control" @bind-Value="categoryIdStr" />
+            </div>
+            <div class="mb-2">
+                <label>Имя категории (Category Name):</label>
+                <InputText class="form-control" @bind-Value="createGameRequest.Options.Category.Name" />
+            </div>
+            <button type="submit" class="btn btn-secondary mt-2">Создать лобби через API</button>
+        </EditForm>
+    </div>
+    
+    <div class="mb-3">
+        <label>Game ID:</label>
+        <input class="form-control" @bind="GameId" placeholder="Введите Guid игры..." />
+    </div>
+
+    <div class="mb-3">
+        <button class="btn btn-primary" @onclick="ConnectAsync" disabled="@IsConnected">
+            2. Подключиться к Хабу
+        </button>
+        <button class="btn btn-success" @onclick="JoinGameAsync" disabled="@(!IsConnected)">
+            3. Вызвать JoinGame
+        </button>
+    </div>
+
+    <div class="card bg-light p-3" style="max-height: 400px; overflow-y: auto;">
+        @foreach (var log in _logs)
+        {
+            <div class="font-monospace mb-1">@log</div>
+        }
+    </div>
+</div>
+
+@code {
+    public class CategoryDto
+    {
+        public Guid Id { get; set; } = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        public string Name { get; set; } = "IT и Программирование";
+    }
+
+    public class RoomOptionsDto
+    {
+        public bool FiniteQuestions { get; set; } = true;
+        public int MaxPlayers { get; set; } = 10;
+        public int QuestionTimeLimit { get; set; } = 30;
+        public int QuestionChunkSize { get; set; } = 100;
+        public CategoryDto Category { get; set; } = new();
+    }
+
+    public class CreateGameRequest
+    {
+        public string Title { get; set; } = "Тестовая комната";
+        public RoomOptionsDto Options { get; set; } = new();
+    }
+
+    private CreateGameRequest createGameRequest = new();
+    private string categoryIdStr = "00000000-0000-0000-0000-000000000002";
+
+    private string GameId { get; set; } = "";
+    private HubConnection? _hubConnection;
+    private List<string> _logs = new();
+    
+    private bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
+
+    private async Task CreateGameAsync()
+    {
+        try
+        {
+            if (Guid.TryParse(categoryIdStr, out var catId))
+            {
+                createGameRequest.Options.Category.Id = catId;
+            }
+
+            Log("Отправка запроса на создание игры...");
+            var response = await Http.PostAsJsonAsync("games", createGameRequest);
+            
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<GameCreatedResponse>();
+                if (result != null)
+                {
+                    GameId = result.GameId.ToString();
+                    Log($"✅ Игра успешно создана! GameId: {GameId}");
+                }
+            }
+            else
+            {
+                var error = await response.Content.ReadAsStringAsync();
+                Log($"❌ Ошибка создания игры: {response.StatusCode} - {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"❌ Ошибка при создании игры: {ex.Message}");
+        }
+    }
+
+    public class GameCreatedResponse
+    {
+        public Guid GameId { get; set; }
+    }
+
+    private async Task ConnectAsync()
+    {
+        Log("Создание подключения...");
+        
+        var token = await LocalStorage.GetAsync<string>("token");
+
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl("http://localhost:5000/hubs/game", options =>
+            {
+                options.AccessTokenProvider = () => Task.FromResult(token ?? string.Empty)!; 
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hubConnection.On<string>("UserJoined", (connectionId) =>
+        {
+            Log($"🔥 СЕРВЕР: Игрок зашел в группу! ConnectionId: {connectionId}");
+            InvokeAsync(StateHasChanged);
+        });
+
+        try
+        {
+            await _hubConnection.StartAsync();
+            Log("✅ Подключение установлено!");
+        }
+        catch (Exception ex)
+        {
+            Log($"❌ Ошибка подключения: {ex.Message}");
+        }
+    }
+
+    private async Task JoinGameAsync()
+    {
+        if (_hubConnection is not null && Guid.TryParse(GameId, out var parsedGameId))
+        {
+            try
+            {
+                Log($"Отправка JoinGame({parsedGameId})...");
+                await _hubConnection.InvokeAsync("JoinGame", parsedGameId);
+                Log("✅ Метод JoinGame отработал без ошибок на сервере");
+            }
+            catch (Exception ex)
+            {
+                Log($"❌ Ошибка метода (HubException): {ex.Message}");
+            }
+        }
+        else
+        {
+            Log("⚠️ Введите корректный Guid игры");
+        }
+    }
+
+    private void Log(string message)
+    {
+        _logs.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {message}");
+        StateHasChanged();
+    }
+}
