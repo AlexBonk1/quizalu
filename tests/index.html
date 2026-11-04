@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>SignalR Quizalu Test</title>
     <!-- Подключаем официальную библиотеку от Microsoft через CDN -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/10.0.0/signalr.min.js"></script>
     <style>
         body { font-family: sans-serif; padding: 20px; }
         #log { background: #f4f4f4; padding: 10px; height: 300px; overflow-y: auto; font-family: monospace; }
@@ -25,8 +25,8 @@
 
         // 2. НАСТРОЙКА ПОДКЛЮЧЕНИЯ
         const connection = new signalR.HubConnectionBuilder()
-            .withUrl("https://localhost:5001/hubs/game", { 
-                accessTokenFactory: () => token 
+            .withUrl("http://localhost:5000/hubs/game", { 
+                // accessTokenFactory: () => token 
             })
             .withAutomaticReconnect() // Автоматически переподключаться при обрывах
             .configureLogging(signalR.LogLevel.Information) // Писать логи SignalR в консоль браузера (F12)
