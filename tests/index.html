@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>SignalR Quizalu Test</title>
+    <!-- Подключаем официальную библиотеку от Microsoft через CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        #log { background: #f4f4f4; padding: 10px; height: 300px; overflow-y: auto; font-family: monospace; }
+    </style>
+</head>
+<body>
+    <h2>Тест хаба Quizalu</h2>
+    <button id="joinBtn" disabled>Войти в игру</button>
+    <div id="log"></div>
+
+    <script>
+        // 1. ВАШИ ДАННЫЕ
+        const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."; // Вставьте ваш JWT токен
+        const gameId = "c9b7405f-3d6d-476c-8f4b-0123456789ab";   // Guid созданной игры
+
+        const logDiv = document.getElementById("log");
+        function log(msg) { logDiv.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>`; }
+
+        // 2. НАСТРОЙКА ПОДКЛЮЧЕНИЯ
+        const connection = new signalR.HubConnectionBuilder()
+            .withUrl("https://localhost:5001/hubs/game", { 
+                accessTokenFactory: () => token 
+            })
+            .withAutomaticReconnect() // Автоматически переподключаться при обрывах
+            .configureLogging(signalR.LogLevel.Information) // Писать логи SignalR в консоль браузера (F12)
+            .build();
+
+        // 3. СЛУШАЕМ СЕРВЕР (Исходящий поток из Хаба к Клиенту)
+        // Имя "UserJoined" должно точно совпадать с тем, что вы пишете в Clients.Group(...).SendAsync("UserJoined", ...)
+        connection.on("UserJoined", (connectionId) => {
+            log(`🔥 Кто-то зашел в лобби! ConnectionId: ${connectionId}`);
+        });
+
+        // 4. ЗАПУСК СОЕДИНЕНИЯ
+        async function start() {
+            try {
+                await connection.start();
+                log("✅ Успешно подключено к SignalR!");
+                document.getElementById("joinBtn").disabled = false;
+            } catch (err) {
+                log(`❌ Ошибка подключения: ${err.message}`);
+                setTimeout(start, 5000); // Пробуем снова через 5 секунд
+            }
+        }
+
+        // 5. ОТПРАВКА КОМАНД (От Клиента к Серверу)
+        document.getElementById("joinBtn").addEventListener("click", async () => {
+            try {
+                log(`Отправляем запрос JoinGame для ${gameId}...`);
+                
+                // Вызываем C# метод JoinGame. 
+                // Параметры передаются просто через запятую, в том же порядке, что и в C#.
+                // DI-сервисы и CancellationToken здесь указывать НЕ НАДО.
+                await connection.invoke("JoinGame", gameId);
+                
+                log("✅ Запрос JoinGame выполнен успешно!");
+            } catch (err) {
+                // Если сработает result.ThrowIfError() и выкинет HubException, текст прилетит сюда
+                log(`❌ Ошибка от сервера: ${err.message}`);
+            }
+        });
+
+        // Стартуем!
+        start();
+    </script>
+</body>
+</html>

@@ -14,10 +14,10 @@ public class GameHub : Hub
         return Guid.TryParse(userIdStr, out var userId) ? userId : Guid.Empty;
     }
 
-        public async Task JoinGame(
-        [FromServices] JoinGame.Handler handler, 
-        Guid gameId, 
-        CancellationToken ct)
+    public async Task JoinGame(
+    Guid gameId, 
+    [FromServices] JoinGame.Handler handler, 
+    CancellationToken ct)
     {
         var userId = GetUserId();
         var result = await handler.HandleAsync(new JoinGame.Request(gameId), userId, ct);

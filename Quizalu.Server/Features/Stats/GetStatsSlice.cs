@@ -12,15 +12,22 @@ namespace Quizalu.Server.Features.Stats;
 
 public class GetStatsSlice : IEndpoint
 {
-    public record LeaderboardEntryResponse(int Rank, string Name, double WinRate);
-
-    const string sql = @"
-        SELECT 
-            ROW_NUMBER() OVER (ORDER BY wins DESC) AS Rank, 
-            username AS Name, 
-            CAST(wins AS FLOAT) / NULLIF(total_games, 0) AS WinRate 
-        FROM users 
-        ORDER BY wins DESC 
+    public record LeaderboardEntryResponse
+    {
+        public int Rank;
+        public string Name;
+        public int TotalScore;
+        public int MatchesPlayed;
+    }
+        const string sql = @"
+        SELECT
+            global_rank AS Rank,
+            u.username AS Name,
+            user_global_ranks.total_score AS TotalScore, 
+            matches_played AS MatchesPlayed
+        FROM user_global_ranks 
+        JOIN users u ON user_global_ranks.user_id = u.id
+        ORDER BY Rank ASC
         LIMIT 100";
 
     public static async Task<ErrorOr<IEnumerable<LeaderboardEntryResponse>>> HandleAsync(

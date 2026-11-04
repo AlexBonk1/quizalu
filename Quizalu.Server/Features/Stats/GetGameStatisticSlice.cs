@@ -22,13 +22,13 @@ public class GetGameStatisticSlice : IEndpoint
         }
     }
 
-    public record GameStatisticDto(
-        Guid UserId,
-        DateTime PlayedAt,
-        int PlayersCount,
-        int Score,
-        long Rank
-    );
+    public record GameStatisticDto{
+        public Guid UserId;
+        public DateTime PlayedAt;
+        public int PlayersCount;
+        public int Score;
+        public long Rank;
+    }
 
     private const string SqlQuery = @"
         SELECT 

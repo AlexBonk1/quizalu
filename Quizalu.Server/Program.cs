@@ -83,8 +83,11 @@ builder.Services.AddHybridCache(options =>
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
-builder.Services.AddSignalR();
-
+// builder.Services.AddSignalR();
+builder.Services.AddSignalR(options =>
+{
+    options.EnableDetailedErrors = true; // Включаем для дебага
+});
 
 
 // builder.Services.AddCors(options =>
@@ -121,10 +124,6 @@ app.MapPost("/stemming", ([FromQuery] string word, IAnswerNormalizerService norm
 app.MapEndpoints();
 
 app.MapHub<GameHub>("/hubs/game");
-
-// app.MapQuestionEndpoints();
-// app.MapUserEndpoints();
-// app.MapCategoryEndpoints();
 
 app.UseHttpsRedirection();
 
