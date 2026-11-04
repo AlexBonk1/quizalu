@@ -2,6 +2,7 @@ using System.Reflection;
 using DbUp;
 using ErrorOr;
 using FluentValidation.Results;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.OpenApi;
 using Quizalu.Server.Abstractions;
 using Quizalu.Server.Domain.Services;
@@ -16,11 +17,12 @@ public static class DIextensions
         services.AddScoped<IAnswerCheckerService, AnswerCheckerService>();
         services.AddScoped<IAnswerNormalizerService, AnswerNormalizerService>();
         
-        // Регистрация слайсов игровой механики для хаба
+                // Регистрация слайсов игровой механики для хаба
         services.AddTransient<JoinGame.Handler>();
         services.AddTransient<StartGame.Handler>();
         services.AddTransient<SubmitAnswer.Handler>();
         services.AddTransient<EndGame.Handler>();
+        services.AddTransient<KickUser.Handler>();
     }
     public static void AddInfrastructureServices(this WebApplicationBuilder builder)
     {
@@ -135,7 +137,6 @@ public static class ErrorOrExtensions
             : onSuccess(result.Value);
     }
 
-    // 2. Перегрузка для встроенного типа Success (обычно 200 OK без тела)
     public static IResult ToResult(this ErrorOr<Success> result)
     {
         return result.IsError 
@@ -143,7 +144,6 @@ public static class ErrorOrExtensions
             : Results.Ok();
     }
 
-    // 3. Перегрузка для Created (201 Created). Опционально можно передать URL нового ресурса
     public static IResult ToResult(this ErrorOr<Created> result, string? uri = null)
     {
         return result.IsError 
@@ -151,7 +151,6 @@ public static class ErrorOrExtensions
             : Results.Created(uri, null);
     }
 
-    // 4. Перегрузка для Updated (Обычно 204 No Content, так как данные уже есть у клиента)
     public static IResult ToResult(this ErrorOr<Updated> result)
     {
         return result.IsError 
@@ -159,7 +158,6 @@ public static class ErrorOrExtensions
             : Results.NoContent();
     }
 
-    // 5. Перегрузка для Deleted (204 No Content)
     public static IResult ToResult(this ErrorOr<Deleted> result)
     {
         return result.IsError 
@@ -217,5 +215,28 @@ public static class ErrorOrExtensions
         }
 
         return Results.ValidationProblem(modelStateDictionary);
+    }
+}
+
+public static class ErrorOrSignalRExtensions
+{
+    public static void ThrowIfError(this IErrorOr errorOr)
+    {
+        if (errorOr.IsError)
+        {
+            var Errors = errorOr.Errors.Select(e => e.Description).ToList();
+            throw new HubException(string.Join(" ", Errors));
+        }
+    }
+
+    public static T ValueOrThrowHubException<T>(this ErrorOr<T> errorOr)
+    {
+        if (errorOr.IsError)
+        {
+            var firstError = errorOr.Errors.Select(e => e.Description).ToList();
+            throw new HubException(string.Join(" ", firstError));
+        }
+
+        return errorOr.Value;
     }
 }

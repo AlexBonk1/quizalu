@@ -30,15 +30,12 @@ public class CreateGameSlice : IEndpoint
     
     public async Task<ErrorOr<Response>> Handle(
         Request req,
-        IDbConnectionService connectionService,
         IConnectionMultiplexer connectionMultiplexer, 
-        HybridCache cache, // Инжектим HybridCache
         Guid ownerId,
         CancellationToken ct)
     {
         var redisDb = connectionMultiplexer.GetDatabase();
 
-        //status : 
         var game = GameRoom.Create(req.Title, ownerId);
         game.UpdateOptions(req.Options);
     
@@ -81,7 +78,7 @@ public class CreateGameSlice : IEndpoint
             var ownerIdString = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             var ownerId = ownerIdString != null ? Guid.Parse(ownerIdString) : Guid.NewGuid();
 
-            var res = await Handle(req, connectionService, connectionMultiplexer, cache, ownerId, ct);
+            var res = await Handle(req, connectionMultiplexer, ownerId, ct);
             
             return res.ToResult(data => Results.Ok(data)); 
         })
