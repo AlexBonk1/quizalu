@@ -12,6 +12,7 @@ using System.Text;
 using Microsoft.Extensions.Caching.Hybrid;
 using System.Security.Claims;
 using Quizalu.Server.Features.Gameplay;
+using Quizalu.Server.Services;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -19,7 +20,6 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDomainServices();
 builder.AddInfrastructureServices();
 builder.ApplyMigrations();
-
 
 builder.Services.AddOpenApi();
 
@@ -97,11 +97,12 @@ builder.Services.AddHybridCache(options =>
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
-// builder.Services.AddSignalR();
+
 builder.Services.AddSignalR(options =>
 {
-    options.EnableDetailedErrors = true; // Включаем для дебага
+    options.EnableDetailedErrors = true;
 });
+builder.Services.AddHostedService<GameHintBackgroundService>();
 
 var frontendUrl = builder.Configuration["FrontendUrl"] ?? "http://localhost:5200";
 
