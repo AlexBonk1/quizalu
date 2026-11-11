@@ -80,3 +80,22 @@ public class PasswordAuthProvider : IAuthProvider
     return Error.Validation("Password", "Invalid password.");
 }
 }
+
+public class GoogleAuthProvider : IAuthProvider
+{
+    public string ProviderName => "google";
+
+    public Task<ErrorOr<ProviderAuthResult>> AuthenticateAsync(string credentials, CancellationToken cancellationToken = default)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public class TelegramAuthProvider : IAuthProvider
+{
+    public string ProviderName => "telegram";
+    public Task<ErrorOr<ProviderAuthResult>> AuthenticateAsync(string credentials, CancellationToken cancellationToken = default)
+    {
+        throw new NotImplementedException();
+    }
+}

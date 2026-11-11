@@ -7,14 +7,14 @@ CREATE TABLE users (
     password_hash VARCHAR(255), 
     avatar TEXT,
     total_score INT NOT NULL DEFAULT 0 check (total_score >= 0)
-);
+) ON CONFLICT DO NOTHING;
 
 CREATE TABLE categories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(80) NOT NULL UNIQUE,
     icon_name VARCHAR(50),
     is_active BOOLEAN NOT NULL DEFAULT TRUE
-);
+) ON CONFLICT DO NOTHING;
 
 
 CREATE TABLE questions (
@@ -25,7 +25,7 @@ CREATE TABLE questions (
     main_answer VARCHAR(255) NOT NULL,
     status review_status NOT NULL DEFAULT 'review',
     author_id UUID REFERENCES users(id) ON DELETE SET NULL
-);
+) ON CONFLICT DO NOTHING;
 
 CREATE TABLE question_votes (
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -33,14 +33,14 @@ CREATE TABLE question_votes (
     vote_value INT NOT NULL CHECK (vote_value IN (1, -1)),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, question_id)
-);
+) ON CONFLICT DO NOTHING;
 
 CREATE TABLE matches (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     played_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     players_count INT NOT NULL CHECK (players_count > 0),
     winner_id UUID REFERENCES users(id) ON DELETE SET NULL
-);
+) ON CONFLICT DO NOTHING;
 
 
 CREATE TABLE match_results (
@@ -49,4 +49,4 @@ CREATE TABLE match_results (
     score INT NOT NULL DEFAULT 0 check (score >=0),
     rank INT NOT NULL CHECK (rank > 0),
     PRIMARY KEY (match_id, user_id) 
-);
+) ON CONFLICT DO NOTHING;
