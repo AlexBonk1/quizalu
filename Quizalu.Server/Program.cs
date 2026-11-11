@@ -12,12 +12,12 @@ using System.Text;
 using Microsoft.Extensions.Caching.Hybrid;
 using System.Security.Claims;
 using Quizalu.Server.Features.Gameplay;
+
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDomainServices();
-
 builder.AddInfrastructureServices();
-
 builder.ApplyMigrations();
 
 
@@ -42,10 +42,25 @@ builder.Services.AddAuthentication(cfg => {
         ValidateAudience = false,
         ClockSkew = TimeSpan.Zero,
 
-        RoleClaimType = ClaimTypes.Role, // или "role", в зависимости от того, как зашито в TokenService
-        NameClaimType = ClaimTypes.NameIdentifier
+        RoleClaimType = ClaimTypes.Role,
+        NameClaimType = ClaimTypes.NameIdentifier,
     };
-});
+        x.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/game"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+    });
 
 builder.Services.AddEndpointsApiExplorer();
 
@@ -69,7 +84,6 @@ builder.Services.AddStackExchangeRedisCache(options =>
     options.InstanceName = "quizalu_cache:"; 
 });
 
-#pragma warning disable EXTEXP0018 // Отключаем предупреждение экспериментальной фичи (для ранних сборок .NET 9)
 builder.Services.AddHybridCache(options =>
 {
     options.MaximumPayloadBytes = 1024 * 1024; 
@@ -105,9 +119,10 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+app.UseCors("AllowFrontend"); 
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseCors("AllowFrontend"); 
+
 using(var scope = app.Services.CreateScope())
 {
     var connectionService = scope.ServiceProvider.GetRequiredService<IDbConnectionService>();

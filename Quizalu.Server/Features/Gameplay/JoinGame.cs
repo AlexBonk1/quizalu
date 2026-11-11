@@ -1,3 +1,4 @@
+using Dapper;
 using ErrorOr;
 using Microsoft.AspNetCore.SignalR;
 using Quizalu.Server.Abstractions;
@@ -6,11 +7,12 @@ using StackExchange.Redis;
 
 namespace Quizalu.Server.Features.Gameplay;
 
+
 public class JoinGame
 {
     public record Request(Guid GameId);
-
-        public class Handler
+    public record QuestionDto(int QuestionNumber, string Text, string? Answer = null);
+    public class Handler
     {
         private readonly IDbConnectionService _db;
         private readonly IConnectionMultiplexer _redis;
@@ -23,7 +25,7 @@ public class JoinGame
             _hubContext = hubContext;
         }
 
-        public async Task<ErrorOr<Success>> HandleAsync(Request req, Guid userId, CancellationToken ct)
+        public async Task<ErrorOr<QuestionDto?>> HandleAsync(Request req, Guid userId, CancellationToken ct)
         {
             var redisDb = _redis.GetDatabase();
 
@@ -47,6 +49,8 @@ public class JoinGame
 
             int maxPlayers = 0;
             string status = "Lobby";
+            Guid questionId = Guid.Empty;
+            int currentIndex = 0;
 
             foreach (var field in lobbyHash)
             {
@@ -58,11 +62,14 @@ public class JoinGame
                 {
                     status = field.Value.ToString();
                 }
-            }
-
-            if (!string.Equals(status, "Lobby", StringComparison.OrdinalIgnoreCase))
-            {
-                return Error.Validation(description: "Game has already started or ended.");
+                else if (field.Name == "question_id" && Guid.TryParse(field.Value.ToString(), out var qid))
+                {
+                    questionId = qid;
+                }
+                else if (field.Name == "current_question_index" && field.Value.TryParse(out int ci))
+                {
+                    currentIndex = ci;
+                }
             }
 
             var scoresKey = RedisKeys.Scores(req.GameId);
@@ -80,7 +87,25 @@ public class JoinGame
                 await redisDb.HashIncrementAsync(lobbySettingsKey, "current_players", 1);
             }
 
-            return Result.Success;
+            if (string.Equals(status, "Lobby", StringComparison.OrdinalIgnoreCase))
+            {
+                return (QuestionDto?)null;
+            }
+
+            QuestionDto? currentQuestionResponse = null;
+            if (string.Equals(status, "InProgress", StringComparison.OrdinalIgnoreCase) && questionId != Guid.Empty)
+            {
+                using var connection = await _db.CreateConnectionAsync();
+                const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE id = @Id";
+                var question = await connection.QueryFirstOrDefaultAsync<Domain.Question>(sql, new { Id = questionId });
+                
+                if (question != null)
+                {
+                    currentQuestionResponse = new QuestionDto(currentIndex + 1, question.Text, null);
+                }
+            }
+
+            return currentQuestionResponse;
         }
     }
 }

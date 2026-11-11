@@ -2,7 +2,6 @@
 @using Microsoft.AspNetCore.SignalR.Client
 @inject HttpClient Http
 @inject IBrowserLocalStorage LocalStorage
-@* @implements IAsyncDisposable *@
 
 <div class="container mt-4">
     <h3>Тест: Создание лобби и SignalR</h3>
@@ -27,12 +26,16 @@
                 <InputNumber class="form-control" @bind-Value="createGameRequest.Options.QuestionChunkSize" />
             </div>
             <div class="mb-2">
-                <label>ID категории (Category ID Guid):</label>
-                <InputText class="form-control" @bind-Value="categoryIdStr" />
-            </div>
-            <div class="mb-2">
-                <label>Имя категории (Category Name):</label>
-                <InputText class="form-control" @bind-Value="createGameRequest.Options.Category.Name" />
+                <label>Категория:</label>
+                <select class="form-control" @bind="selectedCategoryId">
+                    @if (categories != null)
+                    {
+                        @foreach (var cat in categories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    }
+                </select>
             </div>
             <button type="submit" class="btn btn-secondary mt-2">Создать лобби через API</button>
         </EditForm>
@@ -43,13 +46,75 @@
         <input class="form-control" @bind="GameId" placeholder="Введите Guid игры..." />
     </div>
 
-    <div class="mb-3">
+        <div class="mb-3">
         <button class="btn btn-primary" @onclick="ConnectAsync" disabled="@IsConnected">
             2. Подключиться к Хабу
         </button>
         <button class="btn btn-success" @onclick="JoinGameAsync" disabled="@(!IsConnected)">
             3. Вызвать JoinGame
         </button>
+        <button class="btn btn-warning" @onclick="StartGameAsync" disabled="@(!IsConnected)">
+            4. Начать игру (StartGame)
+        </button>
+        <button class="btn btn-danger" @onclick="EndGameAsync" disabled="@(!IsConnected)">
+            Конец игры (EndGame)
+        </button>
+    </div>
+
+    <div class="card mb-4 p-3 shadow-sm">
+        <h4>Обновить настройки комнаты (API PUT /api/games/{id}/settings)</h4>
+        <EditForm Model="createGameRequest" OnValidSubmit="UpdateRoomSettingsAsync">
+            <div class="mb-2">
+                <label>Название игры (Title):</label>
+                <InputText class="form-control" @bind-Value="createGameRequest.Title" />
+            </div>
+            <div class="mb-2">
+                <label>Максимум игроков (MaxPlayers):</label>
+                <InputNumber class="form-control" @bind-Value="createGameRequest.Options.MaxPlayers" />
+            </div>
+            <div class="mb-2">
+                <label>Время на вопрос (QuestionTimeLimit):</label>
+                <InputNumber class="form-control" @bind-Value="createGameRequest.Options.QuestionTimeLimit" />
+            </div>
+            <div class="mb-2">
+                <label>Размер чанка (QuestionChunkSize):</label>
+                <InputNumber class="form-control" @bind-Value="createGameRequest.Options.QuestionChunkSize" />
+            </div>
+            <div class="mb-2 form-check">
+                <InputCheckbox class="form-check-input" @bind-Value="createGameRequest.Options.FiniteQuestions" id="finiteQuestionsCheck" />
+                <label class="form-check-label" for="finiteQuestionsCheck">Конечная игра (FiniteQuestions)</label>
+            </div>
+            <div class="mb-2">
+                <label>Категория:</label>
+                <select class="form-control" @bind="selectedCategoryId">
+                    @if (categories != null)
+                    {
+                        @foreach (var cat in categories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    }
+                </select>
+            </div>
+            <button type="submit" class="btn btn-secondary mt-2">Обновить настройки комнаты</button>
+        </EditForm>
+    </div>
+
+    <div class="card mb-4 p-3 shadow-sm">
+        <h4>Текущий вопрос</h4>
+        <div class="alert alert-info font-weight-bold">
+            @(string.IsNullOrEmpty(CurrentQuestionText) ? "Вопрос еще не получен..." : CurrentQuestionText)
+        </div>
+    </div>
+
+    <div class="card mb-4 p-3 shadow-sm">
+        <h4>5. Ответ на вопрос</h4>
+        <div class="input-group mb-2">
+            <input class="form-control" @bind="AnswerText" placeholder="Введите ваш ответ..." />
+            <button class="btn btn-info" @onclick="SubmitAnswerAsync" disabled="@(!IsConnected)">
+                Отправить ответ
+            </button>
+        </div>
     </div>
 
     <div class="card bg-light p-3" style="max-height: 400px; overflow-y: auto;">
@@ -63,8 +128,8 @@
 @code {
     public class CategoryDto
     {
-        public Guid Id { get; set; } = Guid.Parse("00000000-0000-0000-0000-000000000002");
-        public string Name { get; set; } = "IT и Программирование";
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
     }
 
     public class RoomOptionsDto
@@ -73,7 +138,7 @@
         public int MaxPlayers { get; set; } = 10;
         public int QuestionTimeLimit { get; set; } = 30;
         public int QuestionChunkSize { get; set; } = 100;
-        public CategoryDto Category { get; set; } = new();
+        public Guid? CategoryId { get; set; } = null;
     }
 
     public class CreateGameRequest
@@ -83,23 +148,51 @@
     }
 
     private CreateGameRequest createGameRequest = new();
-    private string categoryIdStr = "00000000-0000-0000-0000-000000000002";
+    private List<CategoryDto>? categories;
+    private Guid selectedCategoryId;
 
     private string GameId { get; set; } = "";
+    private string AnswerText { get; set; } = "";
+    private string CurrentQuestionText { get; set; } = "";
     private HubConnection? _hubConnection;
     private List<string> _logs = new();
     
     private bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
 
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCategoriesAsync();
+    }
+
+    private async Task LoadCategoriesAsync()
+    {
+        try
+        {
+            categories = await Http.GetFromJsonAsync<List<CategoryDto>>("categories");
+            if (categories != null && categories.Any())
+            {
+                selectedCategoryId = categories.First().Id;
+            }
+            Log("✅ Категории успешно загружены");
+        }
+        catch (Exception ex)
+        {
+            Log($"❌ Ошибка загрузки категорий: {ex.Message}");
+        }
+    }
+
     private async Task CreateGameAsync()
     {
         try
         {
-            if (Guid.TryParse(categoryIdStr, out var catId))
-            {
-                createGameRequest.Options.Category.Id = catId;
-            }
+            createGameRequest.Options.CategoryId = selectedCategoryId;
 
+            if (createGameRequest.Options.CategoryId == null)
+            {
+                Log("❌ Ошибка: Не выбрана категория");
+                return;
+            }
+            
             Log("Отправка запроса на создание игры...");
             var response = await Http.PostAsJsonAsync("games", createGameRequest);
             
@@ -129,6 +222,13 @@
         public Guid GameId { get; set; }
     }
 
+        public class QuestionDto
+    {
+        public int QuestionNumber { get; set; }
+        public string Text { get; set; } = "";
+        public string? Answer { get; set; }
+    }
+
     private async Task ConnectAsync()
     {
         Log("Создание подключения...");
@@ -149,6 +249,25 @@
             InvokeAsync(StateHasChanged);
         });
 
+                _hubConnection.On<QuestionDto>("QuestionReceived", (question) =>
+                {
+                    CurrentQuestionText = $"[{question.QuestionNumber}] {question.Text}";
+                    Log($"❓ ВОПРОС #{question.QuestionNumber}: {question.Text}");
+                    InvokeAsync(StateHasChanged);
+                });
+
+        _hubConnection.On<object>("ScoreUpdated", (scoreData) =>
+        {
+            Log($"🏆 SCORE UPDATED: {System.Text.Json.JsonSerializer.Serialize(scoreData)}");
+            InvokeAsync(StateHasChanged);
+        });
+
+        _hubConnection.On("GameEnded", () =>
+        {
+            Log("🏁 ИГРА ЗАВЕРШЕНА");
+            InvokeAsync(StateHasChanged);
+        });
+
         try
         {
             await _hubConnection.StartAsync();
@@ -160,19 +279,78 @@
         }
     }
 
-    private async Task JoinGameAsync()
+        private async Task JoinGameAsync()
+        {
+            if (_hubConnection is not null && Guid.TryParse(GameId, out var parsedGameId))
+            {
+                try
+                {
+                    Log($"Отправка JoinGame({parsedGameId})...");
+                    var currentQuestion = await _hubConnection.InvokeAsync<QuestionDto?>("JoinGame", parsedGameId);
+                
+                    if (currentQuestion != null)
+                    {
+                        CurrentQuestionText = $"[{currentQuestion.QuestionNumber}] {currentQuestion.Text}";
+                        Log($"❓ Вопрос при входе (реконнект): [{currentQuestion.QuestionNumber}] {currentQuestion.Text}");
+                    }
+                    else
+                    {
+                        Log("✅ Успешно вошли в лобби (игра еще не началась)");
+                    }
+                    StateHasChanged();
+                }
+                catch (Exception ex)
+                {
+                    Log($"❌ Ошибка метода (HubException): {ex.Message}");
+                }
+            }
+            else
+            {
+                Log("⚠️ Введите корректный Guid игры");
+            }
+        }
+
+    private async Task StartGameAsync()
     {
         if (_hubConnection is not null && Guid.TryParse(GameId, out var parsedGameId))
         {
             try
             {
-                Log($"Отправка JoinGame({parsedGameId})...");
-                await _hubConnection.InvokeAsync("JoinGame", parsedGameId);
-                Log("✅ Метод JoinGame отработал без ошибок на сервере");
+                Log($"Отправка StartGame({parsedGameId})...");
+                await _hubConnection.InvokeAsync("StartGame", parsedGameId);
+                Log("✅ Метод StartGame отработал без ошибок на сервере");
             }
             catch (Exception ex)
             {
-                Log($"❌ Ошибка метода (HubException): {ex.Message}");
+                Log($"❌ Ошибка метода StartGame: {ex.Message}");
+            }
+        }
+        else
+        {
+            Log("⚠️ Введите корреktный Guid игры");
+        }
+    }
+
+    private async Task SubmitAnswerAsync()
+    {
+        if (_hubConnection is not null && Guid.TryParse(GameId, out var parsedGameId))
+        {
+            if (string.IsNullOrWhiteSpace(AnswerText))
+            {
+                Log("⚠️ Введите текст ответа");
+                return;
+            }
+
+            try
+            {
+                Log($"Отправка ответа: \"{AnswerText}\" для игры {parsedGameId}...");
+                await _hubConnection.InvokeAsync("SubmitAnswer", parsedGameId, AnswerText);
+                Log("✅ Ответ успешно отправлен на сервер");
+                AnswerText = string.Empty;
+            }
+            catch (Exception ex)
+            {
+                Log($"❌ Ошибка отправки ответа: {ex.Message}");
             }
         }
         else
@@ -181,9 +359,61 @@
         }
     }
 
-    private void Log(string message)
+        private async Task EndGameAsync()
     {
-        _logs.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {message}");
-        StateHasChanged();
+        if (_hubConnection is not null && Guid.TryParse(GameId, out var parsedGameId))
+        {
+            try
+            {
+                Log($"Отправка EndGame({parsedGameId})...");
+                await _hubConnection.InvokeAsync("EndGame", parsedGameId);
+                Log("✅ Метод EndGame отработал без ошибок");
+            }
+            catch (Exception ex)
+            {
+                Log($"❌ Ошибка метода EndGame: {ex.Message}");
+            }
+        }
+        else
+        {
+            Log("⚠️ Введите корректный Guid игры");
+        }
+    }
+
+    private async Task UpdateRoomSettingsAsync()
+    {
+        if (Guid.TryParse(GameId, out var parsedGameId))
+        {
+            try
+            {
+                createGameRequest.Options.CategoryId = selectedCategoryId;
+                Log($"Отправка PUT /api/games/{parsedGameId}/settings...");
+                var response = await Http.PutAsJsonAsync($"games/{parsedGameId}/settings", createGameRequest);
+                if (response.IsSuccessStatusCode)
+                {
+                    Log("✅ Настройки комнаты успешно обновлены!");
+                }
+                else
+                {
+                    var error = await response.Content.ReadAsStringAsync();
+                    Log($"❌ Ошибка обновления настроек: {response.StatusCode} - {error}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"❌ Ошибка при обновлении настроек: {ex.Message}");
+            }
+        }
+        else
+        {
+            Log("⚠️ Введите корректный Guid игры");
+        }
+        }
+        private void Log(string message)
+        {
+            _logs.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {message}");
+            StateHasChanged();
+            }
+
     }
 }

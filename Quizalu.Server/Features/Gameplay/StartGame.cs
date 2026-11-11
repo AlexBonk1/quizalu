@@ -25,7 +25,7 @@ public class StartGame
             _hubContext = hubContext;
         }
 
-                public async Task<ErrorOr<Question>> HandleAsync(Request req, Guid userId, CancellationToken ct)
+        public async Task<ErrorOr<Question>> HandleAsync(Request req, Guid userId, CancellationToken ct)
         {
             var redisDb = _redis.GetDatabase();
 
@@ -106,7 +106,8 @@ public class StartGame
 
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", "InProgress"),
-                new HashEntry("current_question_index", 0)
+                new HashEntry("current_question_index", 0),
+                new HashEntry("question_id", questionsList[0].Id.ToString())
             ]);
 
             return questionsList.First();

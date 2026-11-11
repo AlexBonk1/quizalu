@@ -11,22 +11,22 @@ namespace Quizalu.Server.Features.Gameplay;
 
 public class SubmitAnswer
 {
-    public record Request(Guid GameId, Guid QuestionId, string Answer);
-
+    public record Request(Guid GameId, string Answer);
     public class Handler
     {
         private readonly IDbConnectionService _db;
         private readonly IConnectionMultiplexer _redis;
         private readonly IHubContext<GameHub> _hubContext;
-
-        public Handler(IDbConnectionService db, IConnectionMultiplexer redis, IHubContext<GameHub> hubContext)
+        private readonly ILogger<Handler> logger;
+        public Handler(IDbConnectionService db, IConnectionMultiplexer redis, IHubContext<GameHub> hubContext, ILogger<Handler> logger)
         {
             _db = db;
             _redis = redis;
             _hubContext = hubContext;
+            this.logger = logger;
         }
 
-                public async Task<ErrorOr<object>> HandleAsync(Request req, Guid userId, CancellationToken ct)
+        public async Task<ErrorOr<object>> HandleAsync(Request req, Guid userId, CancellationToken ct)
         {
             var redisDb = _redis.GetDatabase();
 
@@ -52,6 +52,7 @@ public class SubmitAnswer
             string categoryIdStr = string.Empty;
             int currentIndex = 0;
             int chunkSizeFetched = 1000;
+            Guid questionId = Guid.Empty;
 
             foreach (var field in lobbyHash)
             {
@@ -71,6 +72,10 @@ public class SubmitAnswer
                 {
                     chunkSizeFetched = cs;
                 }
+                else if (field.Name == "question_id" && Guid.TryParse(field.Value.ToString(), out var qid))
+                {
+                    questionId = qid;
+                }
             }
 
             if (!string.Equals(status, "InProgress", StringComparison.OrdinalIgnoreCase) && 
@@ -81,14 +86,14 @@ public class SubmitAnswer
 
             var questionsKey = RedisKeys.Questions(req.GameId);
             var questionIdStr = await redisDb.ListGetByIndexAsync(questionsKey, currentIndex);
-            if (!questionIdStr.HasValue || !Guid.TryParse(questionIdStr.ToString(), out var currentQuestionGuid) || currentQuestionGuid != req.QuestionId)
+            if (!questionIdStr.HasValue || !Guid.TryParse(questionIdStr.ToString(), out var currentQuestionGuid))
             {
-                return Error.NotFound(description: "Active question not found or mismatch.");
+                return Error.NotFound(description: "Active question not found.");
             }
 
             using var connection = await _db.CreateConnectionAsync();
             const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE id = @Id";
-            var question = await connection.QueryFirstOrDefaultAsync<Question>(sql, new { Id = req.QuestionId });
+            var question = await connection.QueryFirstOrDefaultAsync<Question>(sql, new { Id = currentQuestionGuid });
 
             if (question == null)
             {
@@ -99,10 +104,11 @@ public class SubmitAnswer
             var checker = new AnswerCheckerService();
 
             var normalizedSubmitted = normalizer.Normalize(req.Answer);
+            logger.LogInformation("Normalized submitted answer: {NormalizedSubmitted}", normalizedSubmitted);
             var normalizedCorrect = normalizer.Normalize(question.Answer);
-
+            logger.LogInformation("Normalized correct answer: {NormalizedCorrect}", normalizedCorrect);
             bool isCorrect = checker.CheckAnswer(normalizedCorrect, normalizedSubmitted, normalizer);
-
+            logger.LogInformation("Answer correctness: {IsCorrect}", isCorrect);
             if (!isCorrect)
             {
                 return new { IsCorrect = false, PointsAwarded = 0 };
@@ -112,6 +118,12 @@ public class SubmitAnswer
             var scoresKey = RedisKeys.Scores(req.GameId);
             await redisDb.SortedSetIncrementAsync(scoresKey, userId.ToString(), pointsAwarded);
 
+            await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("ScoreUpdated", new 
+            { 
+                UserId = userId, 
+                PointsAwarded = pointsAwarded 
+            }, ct);
+
             currentIndex++;
             long totalQuestions = await redisDb.ListLengthAsync(questionsKey);
 
@@ -120,7 +132,7 @@ public class SubmitAnswer
                 if (Guid.TryParse(categoryIdStr, out var categoryId))
                 {
                     const string chunkSql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId AND id != @CurrentId LIMIT @Limit";
-                    var nextQuestions = (await connection.QueryAsync<Question>(chunkSql, new { CategoryId = categoryId, CurrentId = req.QuestionId, Limit = chunkSizeFetched })).ToList();
+                    var nextQuestions = (await connection.QueryAsync<Question>(chunkSql, new { CategoryId = categoryId, CurrentId = currentQuestionGuid, Limit = chunkSizeFetched })).ToList();
 
                     if (nextQuestions.Any())
                     {
@@ -143,10 +155,38 @@ public class SubmitAnswer
                 }
             }
 
+            string nextQuestionIdStr = string.Empty;
+            Question? nextQuestion = null;
+
+            if (status == "InProgress")
+            {
+                var nextQVal = await redisDb.ListGetByIndexAsync(questionsKey, currentIndex);
+                if (nextQVal.HasValue && Guid.TryParse(nextQVal.ToString(), out var nextQId))
+                {
+                    nextQuestionIdStr = nextQId.ToString();
+                    const string nextSql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE id = @Id";
+                    nextQuestion = await connection.QueryFirstOrDefaultAsync<Question>(nextSql, new { Id = nextQId });
+                }
+            }
+
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", status),
-                new HashEntry("current_question_index", currentIndex)
+                new HashEntry("current_question_index", currentIndex),
+                new HashEntry("question_id", nextQuestionIdStr)
             ]);
+
+            if (nextQuestion != null)
+            {
+                await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("QuestionReceived", new 
+                { 
+                    nextQuestion.Id, 
+                    nextQuestion.Text 
+                }, ct);
+            }
+            else if (status == "Finished")
+            {
+                await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("GameEnded", ct);
+            }
 
             return new { IsCorrect = true, PointsAwarded = pointsAwarded };
         }

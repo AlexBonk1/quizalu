@@ -27,7 +27,7 @@ public class GameHub : Hub
         return Guid.Parse(userIdStr);
     }
 
-    public async Task JoinGame(Guid gameId)
+        public async Task<JoinGame.QuestionDto?> JoinGame(Guid gameId)
     {
         var handler = _serviceProvider.GetRequiredService<JoinGame.Handler>();
         var userId = GetUserId();
@@ -36,6 +36,8 @@ public class GameHub : Hub
 
         await Groups.AddToGroupAsync(Context.ConnectionId, gameId.ToString(), Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("UserJoined", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
+
+        return result.Value;
     }
 
     public async Task LeaveGame(Guid gameId)
@@ -44,20 +46,25 @@ public class GameHub : Hub
         await Clients.Group(gameId.ToString()).SendAsync("UserLeft", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
     }
 
-    public async Task StartGame(Guid gameId)
+            public async Task StartGame(Guid gameId)
     {
         var handler = _serviceProvider.GetRequiredService<StartGame.Handler>();
         var userId = GetUserId();
         var resp = await handler.HandleAsync(new StartGame.Request(gameId), userId, Context.ConnectionAborted);
         resp.ThrowIfError();
+        
+        var q = resp.Value;
+        var questionDto = new JoinGame.QuestionDto(1, q.Text, null);
+        
+        await Clients.Group(gameId.ToString()).SendAsync("QuestionReceived", questionDto, cancellationToken: Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("GameStarted", cancellationToken: Context.ConnectionAborted);
     }
 
-    public async Task SubmitAnswer(Guid gameId, Guid questionId, string answer)
+    public async Task SubmitAnswer(Guid gameId, string answer)
     {
         var handler = _serviceProvider.GetRequiredService<SubmitAnswer.Handler>();
         var userId = GetUserId();
-        var resp = await handler.HandleAsync(new SubmitAnswer.Request(gameId, questionId, answer), userId, Context.ConnectionAborted);
+        var resp = await handler.HandleAsync(new SubmitAnswer.Request(gameId, answer), userId, Context.ConnectionAborted);
         resp.ThrowIfError();
         await Clients.Group(gameId.ToString()).SendAsync("ScoreUpdated", new { ConnectionId = Context.ConnectionId, Answer = answer }, cancellationToken: Context.ConnectionAborted);
     }

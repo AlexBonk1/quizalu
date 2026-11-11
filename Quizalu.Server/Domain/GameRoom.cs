@@ -18,7 +18,7 @@ public class RoomOptions
     public int QuestionTimeLimit { get; set; } = 30;
     public int HintTimeLimit => QuestionTimeLimit / 4;
     public int QuestionChunkSize { get; set; } = 1000;
-    public Category? Category { get; set; } = null;
+    public Guid? CategoryId { get; set; } = null;
 }
 
 public class GameRoom
