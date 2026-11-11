@@ -18,7 +18,7 @@ public class Login : IEndpoint
         public Validator()
         {
             RuleFor(x => x.Provider).NotEmpty().WithMessage("Provider cannot be empty.");
-            RuleFor(x => x.Password).NotEmpty().WithMessage("Password cannot be empty.");
+            RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(100).WithMessage("Password must be at least 8 characters long.");
         }
     }
 

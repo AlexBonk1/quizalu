@@ -68,13 +68,13 @@ public class DomainTests
         Assert.Equal(ErrorType.Validation, result.FirstError.Type);
     }
 
-    // 5. Запрос следующего вопроса, но игра не в статусе InProgress (NeedsMoreQuestions)
+        // 5. Запрос следующего вопроса, но игра не в статусе InProgress (NeedsMoreQuestions / Lobby)
     [Fact]
     public void NextQuestion_WhenNotInProgress_ReturnsValidationError()
     {
         var ownerId = Guid.NewGuid();
         var room = GameRoom.Create("Test Room", ownerId);
-        // Room state is WaitingForPlayers
+        // Room state is Lobby
 
         var result = room.NextQuestion();
 
@@ -258,9 +258,9 @@ public class DomainTests
     [Fact]
     public void GameRoom_Create_NullOrEmptyName_AllowedByDomainOrHandled()
     {
-        var room = GameRoom.Create(string.Empty, Guid.NewGuid());
+                var room = GameRoom.Create(string.Empty, Guid.NewGuid());
         Assert.Equal(string.Empty, room.Name);
-        Assert.Equal(GameState.WaitingForPlayers, room.State);
+        Assert.Equal(GameState.Lobby, room.State);
     }
 
     // 15. Запуск игры, когда вопросов нет (переводит в статус NeedsMoreQuestions)

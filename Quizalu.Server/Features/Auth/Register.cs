@@ -18,7 +18,7 @@ public class Register : IEndpoint
         {
             RuleFor(x => x.Name).NotEmpty().WithMessage("Name cannot be empty.");
             RuleFor(x => x.Email).NotEmpty().EmailAddress().WithMessage("Valid email is required.");
-            RuleFor(x => x.Password).NotEmpty().WithMessage("Password cannot be empty.");
+            RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(100).WithMessage("Password must be at least 8 characters long.");
             RuleFor(x => x.AvatarUrl).NotEmpty().WithMessage("Avatar URL cannot be empty.");
         }
     }
