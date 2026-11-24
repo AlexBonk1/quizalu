@@ -88,8 +88,12 @@ public class StartGame
             }
 
             using var connection = await _db.CreateConnectionAsync();
-            const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId LIMIT @Limit";
-            var questionsList = (await connection.QueryAsync<Question>(sql, new { CategoryId = categoryId, Limit = chunkSizeFetched })).ToList();
+            const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId";
+            var allCategoryQuestions = (await connection.QueryAsync<Question>(sql, new { CategoryId = categoryId })).ToList();
+            var questionsList = allCategoryQuestions
+                .OrderBy(_ => Random.Shared.Next())
+                .Take(chunkSizeFetched)
+                .ToList();
 
             if (!questionsList.Any())
             {
@@ -104,10 +108,14 @@ public class StartGame
                 await redisDb.ListRightPushAsync(questionsKey, q.Id.ToString());
             }
 
+            var startedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", "InProgress"),
                 new HashEntry("current_question_index", 0),
-                new HashEntry("question_id", questionsList[0].Id.ToString())
+                new HashEntry("question_id", questionsList[0].Id.ToString()),
+                new HashEntry("question_started_at", startedAtMs),
+                new HashEntry("hint_sent_count", 0),
+                new HashEntry("total_questions", questionsList.Count)
             ]);
 
             return questionsList.First();

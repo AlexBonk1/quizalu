@@ -107,6 +107,18 @@ public class QuestionDto
     public int QuestionNumber { get; set; }
     public string Text { get; set; } = string.Empty;
     public string? Answer { get; set; }
+    public int TotalQuestions { get; set; } = 10;
+    public long? StartedAtUnixMs { get; set; }
+    public int TimeLimitSeconds { get; set; } = 45;
+    public string? CurrentHint { get; set; }
+}
+
+public class RoundEndedEventDto
+{
+    public string CorrectAnswer { get; set; } = string.Empty;
+    public Guid? WinnerUserId { get; set; }
+    public int PointsAwarded { get; set; }
+    public bool TimedOut { get; set; }
 }
 
 public class HintEventDto

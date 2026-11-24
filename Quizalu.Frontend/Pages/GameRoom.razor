@@ -249,26 +249,28 @@
     <!-- RIGHT 30%: CHAT & ANSWER INPUT -->
     <aside class="game-right">
         <div class="chat-feed" id="chat-feed-scroll">
-            @foreach (var msg in _chatMessages)
-            {
-                @if (msg.Kind == ChatKind.CorrectGuess)
+            <div class="chat-feed-inner">
+                @foreach (var msg in _chatMessages)
                 {
-                    <div class="chat-pill-correct">
-                        @msg.Author угадал(а) слово!
-                    </div>
+                    @if (msg.Kind == ChatKind.CorrectGuess)
+                    {
+                        <div class="chat-pill-correct">
+                            @msg.Author угадал(а) слово!
+                        </div>
+                    }
+                    else if (msg.Kind == ChatKind.System)
+                    {
+                        <div class="chat-line-system">@msg.Text</div>
+                    }
+                    else
+                    {
+                        <div class="chat-line">
+                            <span class="chat-author">@msg.Author:</span>
+                            <span class="chat-text">@msg.Text</span>
+                        </div>
+                    }
                 }
-                else if (msg.Kind == ChatKind.System)
-                {
-                    <div class="chat-line-system">@msg.Text</div>
-                }
-                else
-                {
-                    <div class="chat-line">
-                        <span class="chat-author">@msg.Author:</span>
-                        <span class="chat-text">@msg.Text</span>
-                    </div>
-                }
-            }
+            </div>
         </div>
 
         <form class="chat-input-bar" @onsubmit="SendAnswerAsync" @onsubmit:preventDefault>
@@ -550,6 +552,32 @@
             });
         });
 
+        _hub.On<RoundEndedEventDto>("RoundEnded", async (roundEnd) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var winnerName = string.Empty;
+                if (roundEnd.WinnerUserId.HasValue)
+                {
+                    var p = _players.FirstOrDefault(x => string.Equals(x.Id, roundEnd.WinnerUserId.Value.ToString(), StringComparison.OrdinalIgnoreCase));
+                    winnerName = p?.Name ?? (roundEnd.WinnerUserId.Value == _session.UserId ? _session.Username : "Игрок");
+                }
+
+                if (roundEnd.TimedOut)
+                {
+                    AddChat("", $"Время вышло. Ответ: {roundEnd.CorrectAnswer}", ChatKind.System);
+                }
+
+                _ = ShowRoundSummaryAsync(
+                    won: !roundEnd.TimedOut,
+                    winnerName: winnerName,
+                    pointsAwarded: roundEnd.PointsAwarded,
+                    revealedAnswer: roundEnd.CorrectAnswer
+                );
+                StateHasChanged();
+            });
+        });
+
         _hub.On<HintEventDto>("HintReceived", async (hint) =>
         {
             await InvokeAsync(async () =>
@@ -617,13 +645,6 @@
             SpawnFloatingThought(wonText, isCorrect: true);
 
             await Sound.PlayCorrectChordAsync();
-
-            _ = ShowRoundSummaryAsync(
-                won: true,
-                winnerName: winnerName,
-                pointsAwarded: points,
-                revealedAnswer: string.Equals(winnerId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase) ? _lastSubmittedByMe : _lastServerHint ?? string.Empty
-            );
             return;
         }
 
@@ -661,8 +682,7 @@
         _summaryCts?.Cancel();
         _pendingNextQuestion = null;
         _roundWonFlash = false;
-        _lastServerHint = null;
-        _triggeredHintMarks = 0;
+        _lastServerHint = question.CurrentHint;
 
         if (question.QuestionNumber > 0)
         {
@@ -673,26 +693,41 @@
             _currentRound++;
         }
 
+        if (question.TotalQuestions > 0)
+        {
+            _totalRounds = question.TotalQuestions;
+        }
+
+        if (question.TimeLimitSeconds > 0)
+        {
+            _roundTimeSeconds = question.TimeLimitSeconds;
+        }
+
         _currentQuestionText = question.Text;
         _phase = GamePhase.Playing;
-        _roundStartedUtc = DateTime.UtcNow;
-        _remainingPercent = 100;
 
-        // Initial dashed hint mask (clean monospace placeholders until server HintReceived arrives)
-        _displayedHintChars = BuildInitialMask(question.Answer);
+        if (question.StartedAtUnixMs.HasValue && question.StartedAtUnixMs.Value > 0)
+        {
+            _roundStartedUtc = DateTimeOffset.FromUnixTimeMilliseconds(question.StartedAtUnixMs.Value).UtcDateTime;
+        }
+        else
+        {
+            _roundStartedUtc = DateTime.UtcNow;
+        }
+
+        var initialElapsed = Math.Max(0, (DateTime.UtcNow - _roundStartedUtc).TotalSeconds);
+        var initialRemaining = Math.Max(0, _roundTimeSeconds - initialElapsed);
+        _remainingPercent = Math.Clamp((initialRemaining / _roundTimeSeconds) * 100.0, 0, 100);
+        _triggeredHintMarks = _hintMarks.Count(m => _remainingPercent <= m);
+
+        // At round start, do NOT reveal letter count — first hint (at 70% remaining) reveals the dashes!
+        // On reconnect, show the server's CurrentHint if a hint was already sent.
+        _displayedHintChars = !string.IsNullOrWhiteSpace(question.CurrentHint)
+            ? question.CurrentHint.ToList()
+            : new List<char>();
 
         StartRoundTimer();
         _ = FocusInputAsync();
-    }
-
-    private static List<char> BuildInitialMask(string? knownAnswer)
-    {
-        if (!string.IsNullOrWhiteSpace(knownAnswer))
-        {
-            return knownAnswer.Select(c => char.IsWhiteSpace(c) ? ' ' : '_').ToList();
-        }
-        // Clean default placeholder mask when server hides answer length until first HintReceived
-        return "_____".ToList();
     }
 
     private void StartRoundTimer()
@@ -704,9 +739,9 @@
             {
                 if (_phase != GamePhase.Playing) return;
 
-                var elapsed = (DateTime.UtcNow - _roundStartedUtc).TotalSeconds;
+                var elapsed = Math.Max(0, (DateTime.UtcNow - _roundStartedUtc).TotalSeconds);
                 var remaining = Math.Max(0, _roundTimeSeconds - elapsed);
-                _remainingPercent = (remaining / _roundTimeSeconds) * 100.0;
+                _remainingPercent = Math.Clamp((remaining / _roundTimeSeconds) * 100.0, 0, 100);
 
                 // Check hint tick marks (70%, 45%, 20%)
                 int marksCrossed = _hintMarks.Count(m => _remainingPercent <= m);
@@ -719,7 +754,6 @@
                 if (remaining <= 0)
                 {
                     StopRoundTimer();
-                    _ = ShowRoundSummaryAsync(won: false, winnerName: string.Empty, pointsAwarded: 0, revealedAnswer: _lastServerHint ?? string.Empty);
                 }
 
                 StateHasChanged();

@@ -28,12 +28,16 @@
                        maxlength="4"
                        placeholder="Код комнаты"
                        @bind="_privateCodeInput"
+                       @bind:event="oninput"
                        @onkeydown="HandleCodeKeyDown" />
-                <button class="qz-btn qz-btn-secondary qz-btn-sm"
-                        @onclick="JoinByCodeAsync"
-                        disabled="@(string.IsNullOrWhiteSpace(_privateCodeInput))">
-                    Войти
-                </button>
+                @if (!string.IsNullOrWhiteSpace(_privateCodeInput))
+                {
+                    <button class="qz-btn qz-btn-primary qz-btn-sm"
+                            @onclick="JoinByCodeAsync"
+                            title="Перейти в приватную комнату по коду">
+                        →
+                    </button>
+                }
             </div>
 
             <div class="player-pill">

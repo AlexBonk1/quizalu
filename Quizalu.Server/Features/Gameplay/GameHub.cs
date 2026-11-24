@@ -46,16 +46,25 @@ public class GameHub : Hub
         await Clients.Group(gameId.ToString()).SendAsync("UserLeft", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
     }
 
-            public async Task StartGame(Guid gameId)
+    public async Task StartGame(Guid gameId)
     {
         var handler = _serviceProvider.GetRequiredService<StartGame.Handler>();
+        var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
         var userId = GetUserId();
         var resp = await handler.HandleAsync(new StartGame.Request(gameId), userId, Context.ConnectionAborted);
         resp.ThrowIfError();
-        
+
+        var redisDb = redis.GetDatabase();
+        var hash = await redisDb.HashGetAllAsync(RedisKeys.LobbySettings(gameId));
+        var dict = hash.ToDictionary(x => x.Name.ToString(), x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+
+        int timeLimit = dict.TryGetValue("question_time_limit", out var tl) && int.TryParse(tl, out var tlVal) && tlVal > 0 ? tlVal : 45;
+        int totalQ = dict.TryGetValue("total_questions", out var tq) && int.TryParse(tq, out var tqVal) && tqVal > 0 ? tqVal : 10;
+        long startedAt = dict.TryGetValue("question_started_at", out var sa) && long.TryParse(sa, out var saVal) ? saVal : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
         var q = resp.Value;
-        var questionDto = new JoinGame.QuestionDto(1, q.Text, null);
-        
+        var questionDto = new JoinGame.QuestionDto(1, q.Text, null, totalQ, startedAt, timeLimit, null);
+
         await Clients.Group(gameId.ToString()).SendAsync("QuestionReceived", questionDto, cancellationToken: Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("GameStarted", cancellationToken: Context.ConnectionAborted);
     }

@@ -11,7 +11,14 @@ namespace Quizalu.Server.Features.Gameplay;
 public class JoinGame
 {
     public record Request(Guid GameId);
-    public record QuestionDto(int QuestionNumber, string Text, string? Answer = null);
+    public record QuestionDto(
+        int QuestionNumber,
+        string Text,
+        string? Answer = null,
+        int TotalQuestions = 10,
+        long? StartedAtUnixMs = null,
+        int TimeLimitSeconds = 45,
+        string? CurrentHint = null);
     public class Handler
     {
         private readonly IDbConnectionService _db;
@@ -51,6 +58,10 @@ public class JoinGame
             string status = "Lobby";
             Guid questionId = Guid.Empty;
             int currentIndex = 0;
+            long? startedAtMs = null;
+            int timeLimitSeconds = 45;
+            int hintSentCount = 0;
+            int totalQuestions = 10;
 
             foreach (var field in lobbyHash)
             {
@@ -69,6 +80,22 @@ public class JoinGame
                 else if (field.Name == "current_question_index" && field.Value.TryParse(out int ci))
                 {
                     currentIndex = ci;
+                }
+                else if (field.Name == "question_started_at" && field.Value.TryParse(out long sa))
+                {
+                    startedAtMs = sa;
+                }
+                else if (field.Name == "question_time_limit" && field.Value.TryParse(out int tl) && tl > 0)
+                {
+                    timeLimitSeconds = tl;
+                }
+                else if (field.Name == "hint_sent_count" && field.Value.TryParse(out int hc))
+                {
+                    hintSentCount = hc;
+                }
+                else if (field.Name == "total_questions" && field.Value.TryParse(out int tq) && tq > 0)
+                {
+                    totalQuestions = tq;
                 }
             }
 
@@ -101,7 +128,17 @@ public class JoinGame
                 
                 if (question != null)
                 {
-                    currentQuestionResponse = new QuestionDto(currentIndex + 1, question.Text, null);
+                    string? currentHint = hintSentCount > 0
+                        ? Services.GameHintBackgroundService.BuildDeterministicHint(req.GameId, questionId, question.Answer, hintSentCount)
+                        : null;
+                    currentQuestionResponse = new QuestionDto(
+                        currentIndex + 1,
+                        question.Text,
+                        null,
+                        totalQuestions,
+                        startedAtMs,
+                        timeLimitSeconds,
+                        currentHint);
                 }
             }
 

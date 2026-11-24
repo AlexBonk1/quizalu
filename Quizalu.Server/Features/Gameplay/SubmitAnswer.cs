@@ -118,41 +118,33 @@ public class SubmitAnswer
             var scoresKey = RedisKeys.Scores(req.GameId);
             await redisDb.SortedSetIncrementAsync(scoresKey, userId.ToString(), pointsAwarded);
 
-            await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("ScoreUpdated", new 
-            { 
-                UserId = userId, 
-                PointsAwarded = pointsAwarded 
+            await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("ScoreUpdated", new
+            {
+                UserId = userId,
+                PointsAwarded = pointsAwarded
             }, ct);
+
+            await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("RoundEnded", new
+            {
+                CorrectAnswer = question.Answer,
+                WinnerUserId = userId,
+                PointsAwarded = pointsAwarded,
+                TimedOut = false
+            }, ct);
+
+            int timeLimitSeconds = 45;
+            foreach (var field in lobbyHash)
+            {
+                if (field.Name == "question_time_limit" && field.Value.TryParse(out int tl) && tl > 0)
+                    timeLimitSeconds = tl;
+            }
 
             currentIndex++;
             long totalQuestions = await redisDb.ListLengthAsync(questionsKey);
 
             if (currentIndex >= totalQuestions)
             {
-                if (Guid.TryParse(categoryIdStr, out var categoryId))
-                {
-                    const string chunkSql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId AND id != @CurrentId LIMIT @Limit";
-                    var nextQuestions = (await connection.QueryAsync<Question>(chunkSql, new { CategoryId = categoryId, CurrentId = currentQuestionGuid, Limit = chunkSizeFetched })).ToList();
-
-                    if (nextQuestions.Any())
-                    {
-                        await redisDb.KeyDeleteAsync(questionsKey);
-                        foreach (var q in nextQuestions)
-                        {
-                            await redisDb.ListRightPushAsync(questionsKey, q.Id.ToString());
-                        }
-                        currentIndex = 0;
-                        status = "InProgress";
-                    }
-                    else
-                    {
-                        status = "Finished";
-                    }
-                }
-                else
-                {
-                    status = "Finished";
-                }
+                status = "Finished";
             }
 
             string nextQuestionIdStr = string.Empty;
@@ -169,19 +161,26 @@ public class SubmitAnswer
                 }
             }
 
+            var nextStartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 4000;
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", status),
                 new HashEntry("current_question_index", currentIndex),
-                new HashEntry("question_id", nextQuestionIdStr)
+                new HashEntry("question_id", nextQuestionIdStr),
+                new HashEntry("question_started_at", nextStartedAtMs),
+                new HashEntry("hint_sent_count", 0)
             ]);
 
             if (nextQuestion != null)
             {
-                await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("QuestionReceived", new 
-                { 
-                    nextQuestion.Id, 
-                    nextQuestion.Text 
-                }, ct);
+                await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("QuestionReceived",
+                    new JoinGame.QuestionDto(
+                        currentIndex + 1,
+                        nextQuestion.Text,
+                        null,
+                        (int)totalQuestions,
+                        nextStartedAtMs,
+                        timeLimitSeconds,
+                        null), ct);
             }
             else if (status == "Finished")
             {
