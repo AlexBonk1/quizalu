@@ -1,0 +1,229 @@
+@page "/login"
+@page "/register"
+@inject AuthService AuthSvc
+@inject NavigationManager Nav
+
+<PageTitle>quizalu — Вход</PageTitle>
+
+<div class="auth-page">
+    <div class="qz-card auth-card">
+        <div class="auth-header">
+            <div class="qz-logo auth-logo">quizalu</div>
+        </div>
+
+        <div class="guest-toggle-wrap">
+            <button type="button"
+                    class="guest-toggle @(_isGuestMode ? "active" : "")"
+                    @onclick="ToggleGuestMode">
+                <span class="guest-toggle-dot"></span>
+                <span>Играть как гость</span>
+            </button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="qz-error-banner">@_error</div>
+        }
+
+        @if (_isGuestMode)
+        {
+            <form @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault>
+                <div class="qz-field">
+                    <label class="qz-label" for="guest-nick">Никнейм</label>
+                    <input id="guest-nick"
+                           class="qz-input"
+                           type="text"
+                           placeholder="Как вас называть в игре?"
+                           @bind="_guestNickname"
+                           autocomplete="nickname"
+                           required />
+                </div>
+
+                <button type="submit" class="qz-btn qz-btn-primary qz-btn-lg qz-btn-full auth-submit" disabled="@_isBusy">
+                    @(_isBusy ? "Входим..." : "Войти как гость")
+                </button>
+            </form>
+        }
+        else if (!_isRegisterMode)
+        {
+            <form @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault>
+                <div class="qz-field">
+                    <label class="qz-label" for="login-id">Логин или Email</label>
+                    <input id="login-id"
+                           class="qz-input"
+                           type="text"
+                           placeholder="username или mail@example.com"
+                           @bind="_loginIdentifier"
+                           autocomplete="username"
+                           required />
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label" for="login-pass">Пароль</label>
+                    <input id="login-pass"
+                           class="qz-input"
+                           type="password"
+                           placeholder="Минимум 8 символов"
+                           @bind="_password"
+                           autocomplete="current-password"
+                           required />
+                </div>
+
+                <button type="submit" class="qz-btn qz-btn-primary qz-btn-lg qz-btn-full auth-submit" disabled="@_isBusy">
+                    @(_isBusy ? "Входим..." : "Войти")
+                </button>
+            </form>
+        }
+        else
+        {
+            <form @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault>
+                <div class="qz-field">
+                    <label class="qz-label" for="reg-name">Логин</label>
+                    <input id="reg-name"
+                           class="qz-input"
+                           type="text"
+                           placeholder="Придумайте никнейм"
+                           @bind="_registerUsername"
+                           autocomplete="username"
+                           required />
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label" for="reg-email">Email</label>
+                    <input id="reg-email"
+                           class="qz-input"
+                           type="email"
+                           placeholder="mail@example.com"
+                           @bind="_registerEmail"
+                           autocomplete="email"
+                           required />
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label" for="reg-pass">Пароль</label>
+                    <input id="reg-pass"
+                           class="qz-input"
+                           type="password"
+                           placeholder="Минимум 8 символов"
+                           @bind="_password"
+                           autocomplete="new-password"
+                           required />
+                </div>
+
+                <button type="submit" class="qz-btn qz-btn-primary qz-btn-lg qz-btn-full auth-submit" disabled="@_isBusy">
+                    @(_isBusy ? "Создаём..." : "Создать аккаунт")
+                </button>
+            </form>
+        }
+
+        @if (!_isGuestMode)
+        {
+            <div class="auth-footer">
+                @if (!_isRegisterMode)
+                {
+                    <span>Нет аккаунта?</span>
+                    <button type="button" class="auth-link" @onclick="SwitchToRegister">Создать аккаунт</button>
+                }
+                else
+                {
+                    <span>Уже есть аккаунт?</span>
+                    <button type="button" class="auth-link" @onclick="SwitchToLogin">Войти</button>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private bool _isRegisterMode;
+    private bool _isGuestMode;
+    private bool _isBusy;
+    private string? _error;
+
+    private string _loginIdentifier = string.Empty;
+    private string _registerUsername = string.Empty;
+    private string _registerEmail = string.Empty;
+    private string _password = string.Empty;
+    private string _guestNickname = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _isRegisterMode = Nav.Uri.Contains("/register", StringComparison.OrdinalIgnoreCase);
+
+        var session = await AuthSvc.GetSessionAsync();
+        if (session.IsAuthenticated)
+        {
+            NavigateAfterAuth();
+        }
+    }
+
+    private void ToggleGuestMode()
+    {
+        _isGuestMode = !_isGuestMode;
+        _error = null;
+    }
+
+    private void SwitchToRegister()
+    {
+        _isRegisterMode = true;
+        _error = null;
+    }
+
+    private void SwitchToLogin()
+    {
+        _isRegisterMode = false;
+        _error = null;
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        _error = null;
+
+        try
+        {
+            AuthResult result;
+            if (_isGuestMode)
+            {
+                result = await AuthSvc.LoginAsGuestAsync(_guestNickname);
+            }
+            else if (_isRegisterMode)
+            {
+                result = await AuthSvc.RegisterAsync(_registerUsername, _registerEmail, _password);
+            }
+            else
+            {
+                result = await AuthSvc.LoginAsync(_loginIdentifier, _password);
+            }
+
+            if (result.Success)
+            {
+                NavigateAfterAuth();
+            }
+            else
+            {
+                _error = result.ErrorMessage ?? "Ошибка авторизации.";
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void NavigateAfterAuth()
+    {
+        if (!string.IsNullOrWhiteSpace(ReturnUrl) && ReturnUrl.StartsWith("/"))
+        {
+            Nav.NavigateTo(ReturnUrl, replace: true);
+        }
+        else
+        {
+            Nav.NavigateTo("/rooms", replace: true);
+        }
+    }
+}

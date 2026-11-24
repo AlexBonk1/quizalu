@@ -1,0 +1,125 @@
+using System.Net.Http.Json;
+using Quizalu.Frontend.Models;
+
+namespace Quizalu.Frontend.Services;
+
+public class QuizApiService
+{
+    private readonly HttpClient _http;
+    private readonly IBrowserLocalStorage _localStorage;
+    private const string PrivateRoomsKey = "quizalu_private_rooms";
+
+    public QuizApiService(HttpClient http, IBrowserLocalStorage localStorage)
+    {
+        _http = http;
+        _localStorage = localStorage;
+    }
+
+    public async Task<List<CategoryDto>> GetCategoriesAsync()
+    {
+        try
+        {
+            var result = await _http.GetFromJsonAsync<List<CategoryDto>>("categories");
+            return result ?? new List<CategoryDto>();
+        }
+        catch
+        {
+            return new List<CategoryDto>();
+        }
+    }
+
+    public async Task<bool> CreateCategoryAsync(string name)
+    {
+        var resp = await _http.PostAsJsonAsync("categories", new { Name = name });
+        return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<bool> DeleteCategoryAsync(Guid id)
+    {
+        var resp = await _http.DeleteAsync($"categories/{id}");
+        return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<List<GameSummaryDto>> GetGamesAsync(int page = 1, int pageSize = 50, string? filter = null)
+    {
+        try
+        {
+            var url = $"games?page={page}&pageSize={pageSize}";
+            if (!string.IsNullOrWhiteSpace(filter))
+                url += $"&filter={Uri.EscapeDataString(filter)}";
+
+            var result = await _http.GetFromJsonAsync<List<GameSummaryDto>>(url);
+            return result ?? new List<GameSummaryDto>();
+        }
+        catch
+        {
+            return new List<GameSummaryDto>();
+        }
+    }
+
+    public async Task<GameDetailsDto?> GetGameByIdAsync(Guid id)
+    {
+        try
+        {
+            return await _http.GetFromJsonAsync<GameDetailsDto>($"games/{id}");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<(Guid? GameId, string? Error)> CreateGameAsync(CreateGameRequest request)
+    {
+        try
+        {
+            var response = await _http.PostAsJsonAsync("games", request);
+            if (response.IsSuccessStatusCode)
+            {
+                var created = await response.Content.ReadFromJsonAsync<GameCreatedResponse>();
+                return (created?.GameId, null);
+            }
+
+            var errText = await response.Content.ReadAsStringAsync();
+            return (null, string.IsNullOrWhiteSpace(errText) ? "Не удалось создать комнату." : errText);
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    public async Task<bool> BanUserAsync(Guid userId, string reason)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync("users/ban", new { UserId = userId, Reason = reason });
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task SaveRoomMetaAsync(PrivateRoomMeta meta)
+    {
+        var list = await _localStorage.GetAsync<List<PrivateRoomMeta>>(PrivateRoomsKey) ?? new();
+        list.RemoveAll(x => x.GameId == meta.GameId);
+        list.Add(meta);
+        if (list.Count > 50) list = list.TakeLast(50).ToList();
+        await _localStorage.SetAsync(PrivateRoomsKey, list);
+    }
+
+    public async Task<PrivateRoomMeta?> GetRoomMetaAsync(Guid gameId)
+    {
+        var list = await _localStorage.GetAsync<List<PrivateRoomMeta>>(PrivateRoomsKey) ?? new();
+        return list.FirstOrDefault(x => x.GameId == gameId);
+    }
+
+    public async Task<PrivateRoomMeta?> FindRoomByCodeAsync(string code)
+    {
+        var list = await _localStorage.GetAsync<List<PrivateRoomMeta>>(PrivateRoomsKey) ?? new();
+        return list.FirstOrDefault(x => string.Equals(x.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+}

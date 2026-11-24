@@ -1,0 +1,921 @@
+@page "/room/{GameId:guid}"
+@using System.Text.Json
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
+@inject AuthService Auth
+@inject QuizApiService Api
+@inject SoundService Sound
+@inject IConfiguration Configuration
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>quizalu — @(_roomTitle)</PageTitle>
+
+<div class="game-layout">
+    <!-- LEFT 70%: GAME ZONE -->
+    <section class="game-left">
+        <!-- Very subtle top bar -->
+        <header class="game-meta-bar">
+            <div class="game-meta-left">
+                <button class="meta-back-btn" @onclick="LeaveRoomAsync" title="Вернуться к комнатам">
+                    ← комнаты
+                </button>
+                @if (_phase is GamePhase.Playing or GamePhase.RoundSummary)
+                {
+                    <span class="meta-sep">·</span>
+                    <span class="meta-round">Раунд @_currentRound / @_totalRounds</span>
+                }
+                else
+                {
+                    <span class="meta-sep">·</span>
+                    <span class="meta-round">@_roomTitle</span>
+                }
+            </div>
+
+            <div class="game-meta-right">
+                <span class="meta-score">Счёт: <strong>@_myScore</strong></span>
+
+                <button class="meta-icon-btn @(Sound.IsMuted ? "muted" : "")"
+                        @onclick="ToggleSoundAsync"
+                        title="@(Sound.IsMuted ? "Включить звук" : "Отключить звук")">
+                    @if (Sound.IsMuted)
+                    {
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                            <line x1="23" y1="9" x2="17" y2="15"></line>
+                            <line x1="17" y1="9" x2="23" y2="15"></line>
+                        </svg>
+                    }
+                    else
+                    {
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                        </svg>
+                    }
+                </button>
+
+                @if (_isOwner && _phase is GamePhase.Playing or GamePhase.RoundSummary)
+                {
+                    <button class="meta-end-btn" @onclick="EndGameAsync">Завершить</button>
+                }
+            </div>
+        </header>
+
+        @if (!string.IsNullOrEmpty(_connectionError))
+        {
+            <div class="game-banner-wrap">
+                <div class="qz-error-banner">@_connectionError</div>
+            </div>
+        }
+
+        <!-- MICRO-LOBBY -->
+        @if (_phase == GamePhase.Lobby)
+        {
+            <div class="lobby-stage">
+                <div class="lobby-header">
+                    <div class="lobby-badges">
+                        <span class="qz-badge">@_categoryName</span>
+                        @if (!string.IsNullOrWhiteSpace(_privateCode))
+                        {
+                            <span class="qz-badge qz-badge-mint">Код: @_privateCode</span>
+                        }
+                    </div>
+                    <h1 class="lobby-title">@_roomTitle</h1>
+                    <p class="lobby-sub">Ожидание игроков перед стартом</p>
+                </div>
+
+                <div class="lobby-players">
+                    @foreach (var p in _players)
+                    {
+                        <span class="player-tag @(p.IsOwner ? "owner" : "")">
+                            @p.Name
+                            @if (p.IsOwner)
+                            {
+                                <span class="owner-dot" title="Создатель комнаты">★</span>
+                            }
+                        </span>
+                    }
+                </div>
+
+                <div class="lobby-actions">
+                    <button class="qz-btn qz-btn-secondary" @onclick="CopyInviteLinkAsync">
+                        @(_copiedInvite ? "Ссылка скопирована ✓" : "Скопировать ссылку-приглашение")
+                    </button>
+
+                    @if (_isOwner)
+                    {
+                        <button class="qz-btn qz-btn-primary qz-btn-lg"
+                                @onclick="StartGameAsync"
+                                disabled="@(!_isConnected || _isStarting)">
+                            @(_isStarting ? "Запускаем..." : "Начать")
+                        </button>
+                    }
+                    else
+                    {
+                        <div class="lobby-wait-note">Ждём, пока создатель начнёт игру...</div>
+                    }
+                </div>
+            </div>
+        }
+        else if (_phase == GamePhase.Playing)
+        {
+            <!-- ACTIVE ROUND -->
+            <div class="play-stage">
+                <!-- Floating thoughts + Question container -->
+                <div class="question-arena">
+                    @foreach (var thought in _floatingThoughts)
+                    {
+                        <div @key="thought.Id"
+                             class="floating-thought @(thought.IsCorrect ? "correct" : "")"
+                             style="left: @(thought.LeftPercent)%; top: @(thought.TopPercent)%; --rot: @(thought.RotationDeg)deg; --op: @(thought.Opacity.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));">
+                            @thought.Text
+                        </div>
+                    }
+
+                    <div class="question-text @(_roundWonFlash ? "question-won" : "")">
+                        @_currentQuestionText
+                    </div>
+                </div>
+
+                <!-- Hint block (JetBrains Mono so dashes never jump) -->
+                <div class="hint-section">
+                    <div class="hint-slots" aria-label="Подсказка">
+                        @foreach (var ch in _displayedHintChars)
+                        {
+                            if (ch == ' ')
+                            {
+                                <span class="hint-gap"></span>
+                            }
+                            else if (ch == '_' || ch == '*')
+                            {
+                                <span class="hint-char blank">_</span>
+                            }
+                            else
+                            {
+                                <span class="hint-char revealed">@ch</span>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <!-- Time bar with hint tick marks at 70%, 45%, 20% -->
+                <div class="timer-section">
+                    <div class="timer-track">
+                        <div class="timer-fill" style="width: @(_remainingPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%;"></div>
+
+                        @foreach (var mark in _hintMarks)
+                        {
+                            var passed = _remainingPercent <= mark;
+                            <div class="timer-tick @(passed ? "passed" : "")"
+                                 style="left: @(mark)%;"
+                                 title="Подсказка на @(mark)% времени"></div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else if (_phase == GamePhase.RoundSummary)
+        {
+            <!-- 4-SECOND ROUND SUMMARY -->
+            <div class="summary-stage">
+                <div class="summary-card qz-card">
+                    <div class="summary-eyebrow">
+                        @(_roundSummaryWon ? "Слово угадано!" : "Время раунда вышло")
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_roundCorrectAnswer))
+                    {
+                        <div class="summary-answer">@_roundCorrectAnswer</div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(_roundWinnerName))
+                    {
+                        <div class="summary-winner">
+                            <strong>@_roundWinnerName</strong> получил(а) +@_roundPointsAwarded очков
+                        </div>
+                    }
+
+                    @if (_players.Count > 0)
+                    {
+                        <div class="summary-table">
+                            @foreach (var p in _players.OrderByDescending(x => x.Score).Take(5))
+                            {
+                                <div class="summary-row">
+                                    <span>@p.Name</span>
+                                    <span class="summary-row-score">@p.Score</span>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div class="summary-countdown-track">
+                        <div class="summary-countdown-fill"></div>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (_phase == GamePhase.Finished)
+        {
+            <!-- GAME FINISHED -->
+            <div class="summary-stage">
+                <div class="summary-card qz-card">
+                    <div class="summary-eyebrow">Игра завершена</div>
+                    <h2 class="finish-title">Итоги матча</h2>
+
+                    <div class="summary-table">
+                        @{
+                            int rank = 1;
+                        }
+                        @foreach (var p in _players.OrderByDescending(x => x.Score))
+                        {
+                            <div class="summary-row @(rank == 1 ? "winner-row" : "")">
+                                <span>#@rank @p.Name</span>
+                                <span class="summary-row-score">@p.Score</span>
+                            </div>
+                            rank++;
+                        }
+                    </div>
+
+                    <button class="qz-btn qz-btn-primary qz-btn-full" style="margin-top: 20px;" @onclick="LeaveRoomAsync">
+                        Вернуться к комнатам
+                    </button>
+                </div>
+            </div>
+        }
+    </section>
+
+    <!-- RIGHT 30%: CHAT & ANSWER INPUT -->
+    <aside class="game-right">
+        <div class="chat-feed" id="chat-feed-scroll">
+            @foreach (var msg in _chatMessages)
+            {
+                @if (msg.Kind == ChatKind.CorrectGuess)
+                {
+                    <div class="chat-pill-correct">
+                        @msg.Author угадал(а) слово!
+                    </div>
+                }
+                else if (msg.Kind == ChatKind.System)
+                {
+                    <div class="chat-line-system">@msg.Text</div>
+                }
+                else
+                {
+                    <div class="chat-line">
+                        <span class="chat-author">@msg.Author:</span>
+                        <span class="chat-text">@msg.Text</span>
+                    </div>
+                }
+            }
+        </div>
+
+        <form class="chat-input-bar" @onsubmit="SendAnswerAsync" @onsubmit:preventDefault>
+            <input id="answer-input"
+                   class="chat-input"
+                   type="text"
+                   placeholder="@(_phase == GamePhase.Playing ? "Введите ответ..." : "Напишите в чат...")"
+                   @bind="_answerInput"
+                   @bind:event="oninput"
+                   autocomplete="off"
+                   autofocus />
+        </form>
+    </aside>
+</div>
+
+@code {
+    [Parameter] public Guid GameId { get; set; }
+
+    private enum GamePhase { Lobby, Playing, RoundSummary, Finished }
+    private enum ChatKind { Normal, CorrectGuess, System }
+
+    private record ChatMessage(string Author, string Text, ChatKind Kind);
+
+    private class PlayerEntry
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public int Score { get; set; }
+        public bool IsOwner { get; set; }
+    }
+
+    private class FloatingThought
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public string Text { get; set; } = string.Empty;
+        public double LeftPercent { get; set; }
+        public double TopPercent { get; set; }
+        public int RotationDeg { get; set; }
+        public double Opacity { get; set; }
+        public bool IsCorrect { get; set; }
+    }
+
+    private UserSession _session = new();
+    private HubConnection? _hub;
+    private bool _isConnected => _hub?.State == HubConnectionState.Connected;
+    private string? _connectionError;
+
+    // Room info
+    private string _roomTitle = "Комната";
+    private string _categoryName = "Общие знания";
+    private string _privateCode = string.Empty;
+    private Guid _ownerId;
+    private bool _isOwner => _session.UserId != Guid.Empty && _ownerId == _session.UserId;
+    private bool _copiedInvite;
+    private bool _isStarting;
+
+    // Game state
+    private GamePhase _phase = GamePhase.Lobby;
+    private int _currentRound = 1;
+    private int _totalRounds = 10;
+    private int _roundTimeSeconds = 45;
+    private string _currentQuestionText = string.Empty;
+    private int _myScore;
+    private bool _roundWonFlash;
+
+    // Timer & Hints
+    private readonly int[] _hintMarks = [70, 45, 20];
+    private double _remainingPercent = 100;
+    private DateTime _roundStartedUtc;
+    private int _triggeredHintMarks;
+    private System.Threading.Timer? _tickTimer;
+    private List<char> _displayedHintChars = new();
+    private string? _lastServerHint;
+
+    // Round Summary (4s)
+    private bool _roundSummaryWon;
+    private string _roundCorrectAnswer = string.Empty;
+    private string _roundWinnerName = string.Empty;
+    private int _roundPointsAwarded;
+    private QuestionDto? _pendingNextQuestion;
+    private DateTime _suppressNextAnswerBroadcastUntil = DateTime.MinValue;
+    private string _lastSubmittedByMe = string.Empty;
+    private CancellationTokenSource? _summaryCts;
+
+    // Players, Chat, Floating thoughts
+    private readonly List<PlayerEntry> _players = new();
+    private readonly List<ChatMessage> _chatMessages = new();
+    private readonly List<FloatingThought> _floatingThoughts = new();
+    private string _answerInput = string.Empty;
+
+    // Safe perimeter slots around centered question text (left%, top%)
+    private static readonly (double Left, double Top)[] SafeThoughtZones =
+    [
+        (12, 12), (76, 14), (16, 78), (74, 76),
+        (42, 10), (48, 82), (8, 44), (82, 46)
+    ];
+    private int _zoneCursor;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _session = await Auth.GetSessionAsync();
+        if (!_session.IsAuthenticated)
+        {
+            var returnUrl = Uri.EscapeDataString($"/room/{GameId}");
+            Nav.NavigateTo($"/login?returnUrl={returnUrl}", replace: true);
+            return;
+        }
+
+        await Sound.InitializeAsync();
+        await LoadRoomMetadataAsync();
+        await ConnectAndJoinHubAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try { await JS.InvokeVoidAsync("quizaluUi.focusElement", "answer-input"); } catch { }
+        }
+    }
+
+    private async Task LoadRoomMetadataAsync()
+    {
+        var details = await Api.GetGameByIdAsync(GameId);
+        var categories = await Api.GetCategoriesAsync();
+        var meta = await Api.GetRoomMetaAsync(GameId);
+
+        if (meta != null)
+        {
+            _privateCode = meta.Code;
+            if (meta.RoundTimeSeconds > 0) _roundTimeSeconds = meta.RoundTimeSeconds;
+            if (meta.TotalRounds > 0) _totalRounds = meta.TotalRounds;
+        }
+
+        if (details != null)
+        {
+            _roomTitle = string.IsNullOrWhiteSpace(details.Title) ? "Комната" : details.Title;
+            _ownerId = details.OwnerId;
+
+            if (Guid.TryParse(details.CategoryId, out var cid))
+            {
+                var cat = categories.FirstOrDefault(c => c.Id == cid);
+                if (cat != null) _categoryName = cat.Name;
+            }
+
+            _players.Clear();
+            int idx = 1;
+            foreach (var s in details.Scores)
+            {
+                var isMe = string.Equals(s.UserId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
+                var name = isMe ? _session.Username : $"Игрок {idx}";
+                _players.Add(new PlayerEntry
+                {
+                    Id = s.UserId,
+                    Name = name,
+                    Score = (int)s.Score,
+                    IsOwner = string.Equals(s.UserId, _ownerId.ToString(), StringComparison.OrdinalIgnoreCase)
+                });
+                if (isMe) _myScore = (int)s.Score;
+                idx++;
+            }
+        }
+
+        EnsureCurrentUserInPlayers();
+    }
+
+    private void EnsureCurrentUserInPlayers()
+    {
+        var myId = _session.UserId.ToString();
+        if (_players.All(p => !string.Equals(p.Id, myId, StringComparison.OrdinalIgnoreCase)))
+        {
+            _players.Add(new PlayerEntry
+            {
+                Id = myId,
+                Name = _session.Username,
+                Score = _myScore,
+                IsOwner = _isOwner
+            });
+        }
+    }
+
+    private async Task ConnectAndJoinHubAsync()
+    {
+        try
+        {
+            var token = await Auth.GetTokenAsync();
+            var hubUrl = Configuration["HubUrl"] ?? "http://localhost:5000/hubs/game";
+
+            _hub = new HubConnectionBuilder()
+                .WithUrl(hubUrl, options =>
+                {
+                    options.AccessTokenProvider = () => Task.FromResult<string?>(token?.Trim().Trim('"'));
+                })
+                .WithAutomaticReconnect()
+                .Build();
+
+            RegisterHubHandlers();
+
+            await _hub.StartAsync();
+
+            var activeQuestion = await _hub.InvokeAsync<QuestionDto?>("JoinGame", GameId);
+            if (activeQuestion != null && !string.IsNullOrWhiteSpace(activeQuestion.Text))
+            {
+                StartRound(activeQuestion);
+            }
+            else
+            {
+                AddChat("", "Вы вошли в комнату", ChatKind.System);
+            }
+        }
+        catch (Exception ex)
+        {
+            _connectionError = $"Ошибка подключения к комнате: {ex.Message}";
+        }
+    }
+
+    private void RegisterHubHandlers()
+    {
+        if (_hub is null) return;
+
+        _hub.On<string>("UserJoined", async (connectionId) =>
+        {
+            await InvokeAsync(async () =>
+            {
+                var details = await Api.GetGameByIdAsync(GameId);
+                if (details != null)
+                {
+                    foreach (var s in details.Scores)
+                    {
+                        if (_players.All(p => !string.Equals(p.Id, s.UserId, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            var isMe = string.Equals(s.UserId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
+                            _players.Add(new PlayerEntry
+                            {
+                                Id = s.UserId,
+                                Name = isMe ? _session.Username : $"Игрок {_players.Count + 1}",
+                                Score = (int)s.Score,
+                                IsOwner = string.Equals(s.UserId, _ownerId.ToString(), StringComparison.OrdinalIgnoreCase)
+                            });
+                        }
+                    }
+                }
+                AddChat("", "Новый игрок присоединился к комнате", ChatKind.System);
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<string>("UserLeft", async (_) =>
+        {
+            await InvokeAsync(() =>
+            {
+                AddChat("", "Игрок покинул комнату", ChatKind.System);
+                StateHasChanged();
+            });
+        });
+
+        _hub.On("GameStarted", async () =>
+        {
+            await InvokeAsync(() =>
+            {
+                AddChat("", "Игра началась!", ChatKind.System);
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<QuestionDto>("QuestionReceived", async (question) =>
+        {
+            await InvokeAsync(() =>
+            {
+                if (_phase == GamePhase.RoundSummary)
+                {
+                    _pendingNextQuestion = question;
+                }
+                else
+                {
+                    StartRound(question);
+                }
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<HintEventDto>("HintReceived", async (hint) =>
+        {
+            await InvokeAsync(async () =>
+            {
+                if (!string.IsNullOrWhiteSpace(hint.HintText))
+                {
+                    _lastServerHint = hint.HintText;
+                    _displayedHintChars = hint.HintText.ToList();
+                    await Sound.PlayHintClickAsync();
+                    StateHasChanged();
+                }
+            });
+        });
+
+        _hub.On<JsonElement>("ScoreUpdated", async (payload) =>
+        {
+            await InvokeAsync(async () =>
+            {
+                await HandleScoreUpdatedAsync(payload);
+                StateHasChanged();
+            });
+        });
+
+        _hub.On("GameEnded", async () =>
+        {
+            await InvokeAsync(() =>
+            {
+                StopRoundTimer();
+                _summaryCts?.Cancel();
+                _phase = GamePhase.Finished;
+                AddChat("", "Игра завершена", ChatKind.System);
+                StateHasChanged();
+            });
+        });
+    }
+
+    private async Task HandleScoreUpdatedAsync(JsonElement payload)
+    {
+        // Case 1: Correct answer broadcast from SubmitAnswer.Handler -> { userId, pointsAwarded }
+        if (payload.TryGetProperty("pointsAwarded", out var ptsEl) && ptsEl.TryGetInt32(out var points) && points > 0)
+        {
+            var winnerId = payload.TryGetProperty("userId", out var uidEl) ? uidEl.ToString() : string.Empty;
+            var player = _players.FirstOrDefault(p => string.Equals(p.Id, winnerId, StringComparison.OrdinalIgnoreCase));
+            var winnerName = player?.Name ?? (string.Equals(winnerId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase) ? _session.Username : "Игрок");
+
+            if (player != null)
+            {
+                player.Score += points;
+            }
+            if (string.Equals(winnerId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                _myScore += points;
+            }
+
+            _suppressNextAnswerBroadcastUntil = DateTime.UtcNow.AddSeconds(1.5);
+            _roundWonFlash = true;
+
+            // Highlighted mint pill in chat (no spoiler!)
+            AddChat(winnerName, string.Empty, ChatKind.CorrectGuess);
+
+            // Flash bright mint thought
+            var wonText = !string.IsNullOrWhiteSpace(_lastSubmittedByMe) && string.Equals(winnerId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase)
+                ? _lastSubmittedByMe
+                : "Верно!";
+            SpawnFloatingThought(wonText, isCorrect: true);
+
+            await Sound.PlayCorrectChordAsync();
+
+            _ = ShowRoundSummaryAsync(
+                won: true,
+                winnerName: winnerName,
+                pointsAwarded: points,
+                revealedAnswer: string.Equals(winnerId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase) ? _lastSubmittedByMe : _lastServerHint ?? string.Empty
+            );
+            return;
+        }
+
+        // Case 2: Chat / Answer attempt broadcast from GameHub.SubmitAnswer -> { connectionId, answer }
+        if (payload.TryGetProperty("answer", out var ansEl))
+        {
+            var answerText = ansEl.GetString() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(answerText)) return;
+
+            // Do not spoil the winning answer in chat right after a correct guess
+            if (DateTime.UtcNow <= _suppressNextAnswerBroadcastUntil)
+            {
+                if (string.IsNullOrWhiteSpace(_roundCorrectAnswer))
+                {
+                    _roundCorrectAnswer = answerText;
+                }
+                return;
+            }
+
+            var connId = payload.TryGetProperty("connectionId", out var connEl) ? connEl.GetString() : null;
+            var isMe = !string.IsNullOrEmpty(connId) && string.Equals(connId, _hub?.ConnectionId, StringComparison.Ordinal);
+            var author = isMe ? _session.Username : "Игрок";
+
+            AddChat(author, answerText, ChatKind.Normal);
+
+            if (_phase == GamePhase.Playing)
+            {
+                SpawnFloatingThought(answerText, isCorrect: false);
+            }
+        }
+    }
+
+    private void StartRound(QuestionDto question)
+    {
+        _summaryCts?.Cancel();
+        _pendingNextQuestion = null;
+        _roundWonFlash = false;
+        _lastServerHint = null;
+        _triggeredHintMarks = 0;
+
+        if (question.QuestionNumber > 0)
+        {
+            _currentRound = question.QuestionNumber;
+        }
+        else if (_phase != GamePhase.Lobby)
+        {
+            _currentRound++;
+        }
+
+        _currentQuestionText = question.Text;
+        _phase = GamePhase.Playing;
+        _roundStartedUtc = DateTime.UtcNow;
+        _remainingPercent = 100;
+
+        // Initial dashed hint mask (clean monospace placeholders until server HintReceived arrives)
+        _displayedHintChars = BuildInitialMask(question.Answer);
+
+        StartRoundTimer();
+        _ = FocusInputAsync();
+    }
+
+    private static List<char> BuildInitialMask(string? knownAnswer)
+    {
+        if (!string.IsNullOrWhiteSpace(knownAnswer))
+        {
+            return knownAnswer.Select(c => char.IsWhiteSpace(c) ? ' ' : '_').ToList();
+        }
+        // Clean default placeholder mask when server hides answer length until first HintReceived
+        return "_____".ToList();
+    }
+
+    private void StartRoundTimer()
+    {
+        StopRoundTimer();
+        _tickTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_phase != GamePhase.Playing) return;
+
+                var elapsed = (DateTime.UtcNow - _roundStartedUtc).TotalSeconds;
+                var remaining = Math.Max(0, _roundTimeSeconds - elapsed);
+                _remainingPercent = (remaining / _roundTimeSeconds) * 100.0;
+
+                // Check hint tick marks (70%, 45%, 20%)
+                int marksCrossed = _hintMarks.Count(m => _remainingPercent <= m);
+                if (marksCrossed > _triggeredHintMarks)
+                {
+                    _triggeredHintMarks = marksCrossed;
+                    await Sound.PlayHintClickAsync();
+                }
+
+                if (remaining <= 0)
+                {
+                    StopRoundTimer();
+                    _ = ShowRoundSummaryAsync(won: false, winnerName: string.Empty, pointsAwarded: 0, revealedAnswer: _lastServerHint ?? string.Empty);
+                }
+
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+    }
+
+    private void StopRoundTimer()
+    {
+        _tickTimer?.Dispose();
+        _tickTimer = null;
+    }
+
+    private async Task ShowRoundSummaryAsync(bool won, string winnerName, int pointsAwarded, string revealedAnswer)
+    {
+        StopRoundTimer();
+        _summaryCts?.Cancel();
+        _summaryCts = new CancellationTokenSource();
+        var ct = _summaryCts.Token;
+
+        _roundSummaryWon = won;
+        _roundWinnerName = winnerName;
+        _roundPointsAwarded = pointsAwarded;
+        _roundCorrectAnswer = revealedAnswer;
+        _phase = GamePhase.RoundSummary;
+        StateHasChanged();
+
+        try
+        {
+            await Task.Delay(4000, ct);
+            if (ct.IsCancellationRequested) return;
+
+            if (_pendingNextQuestion != null)
+            {
+                var next = _pendingNextQuestion;
+                _pendingNextQuestion = null;
+                StartRound(next);
+            }
+            else if (_phase == GamePhase.RoundSummary)
+            {
+                // Keep waiting gently or return to active if server already advanced
+                _phase = GamePhase.Playing;
+            }
+            StateHasChanged();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private void SpawnFloatingThought(string text, bool isCorrect)
+    {
+        var zone = SafeThoughtZones[_zoneCursor % SafeThoughtZones.Length];
+        _zoneCursor++;
+
+        var jitterX = Random.Shared.Next(-4, 5);
+        var jitterY = Random.Shared.Next(-4, 5);
+
+        var thought = new FloatingThought
+        {
+            Text = text,
+            LeftPercent = Math.Clamp(zone.Left + jitterX, 6, 84),
+            TopPercent = Math.Clamp(zone.Top + jitterY, 8, 86),
+            RotationDeg = Random.Shared.Next(-12, 13),
+            Opacity = isCorrect ? 0.95 : (0.26 + Random.Shared.NextDouble() * 0.14),
+            IsCorrect = isCorrect
+        };
+
+        _floatingThoughts.Add(thought);
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(2800);
+            await InvokeAsync(() =>
+            {
+                _floatingThoughts.Remove(thought);
+                StateHasChanged();
+            });
+        });
+    }
+
+    private async Task StartGameAsync()
+    {
+        if (_hub is null || !_isConnected || _isStarting) return;
+        _isStarting = true;
+        _connectionError = null;
+        try
+        {
+            await _hub.InvokeAsync("StartGame", GameId);
+        }
+        catch (Exception ex)
+        {
+            _connectionError = $"Не удалось начать игру: {ex.Message}";
+        }
+        finally
+        {
+            _isStarting = false;
+        }
+    }
+
+    private async Task SendAnswerAsync()
+    {
+        var text = _answerInput.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        _answerInput = string.Empty;
+        _lastSubmittedByMe = text;
+
+        if (_hub is not null && _isConnected && _phase == GamePhase.Playing)
+        {
+            try
+            {
+                await _hub.InvokeAsync("SubmitAnswer", GameId, text);
+            }
+            catch (Exception ex)
+            {
+                AddChat("", $"Ошибка отправки: {ex.Message}", ChatKind.System);
+            }
+        }
+        else
+        {
+            // Local lobby chat message
+            AddChat(_session.Username, text, ChatKind.Normal);
+        }
+
+        await FocusInputAsync();
+    }
+
+    private async Task EndGameAsync()
+    {
+        if (_hub is not null && _isConnected)
+        {
+            try
+            {
+                await _hub.InvokeAsync("EndGame", GameId);
+            }
+            catch (Exception ex)
+            {
+                _connectionError = ex.Message;
+            }
+        }
+    }
+
+    private async Task LeaveRoomAsync()
+    {
+        if (_hub is not null && _isConnected)
+        {
+            try { await _hub.InvokeAsync("LeaveGame", GameId); } catch { }
+        }
+        Nav.NavigateTo("/rooms");
+    }
+
+    private async Task CopyInviteLinkAsync()
+    {
+        var url = Nav.ToAbsoluteUri($"/room/{GameId}").ToString();
+        await JS.InvokeVoidAsync("quizaluUi.copyText", url);
+        _copiedInvite = true;
+        StateHasChanged();
+        await Task.Delay(2000);
+        _copiedInvite = false;
+        StateHasChanged();
+    }
+
+    private async Task ToggleSoundAsync()
+    {
+        await Sound.ToggleMuteAsync();
+    }
+
+    private void AddChat(string author, string text, ChatKind kind)
+    {
+        _chatMessages.Add(new ChatMessage(author, text, kind));
+        if (_chatMessages.Count > 150)
+        {
+            _chatMessages.RemoveAt(0);
+        }
+        _ = ScrollChatAsync();
+    }
+
+    private async Task ScrollChatAsync()
+    {
+        await Task.Yield();
+        try { await JS.InvokeVoidAsync("quizaluUi.scrollToBottom", "chat-feed-scroll"); } catch { }
+    }
+
+    private async Task FocusInputAsync()
+    {
+        await Task.Yield();
+        try { await JS.InvokeVoidAsync("quizaluUi.focusElement", "answer-input"); } catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        StopRoundTimer();
+        _summaryCts?.Cancel();
+        _summaryCts?.Dispose();
+        if (_hub is not null)
+        {
+            try { await _hub.DisposeAsync(); } catch { }
+        }
+    }
+}

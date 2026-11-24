@@ -1,0 +1,96 @@
+window.quizaluAudio = (() => {
+    let ctx = null;
+
+    function getContext() {
+        if (!ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                ctx = new AudioCtx();
+            }
+        }
+        if (ctx && ctx.state === "suspended") {
+            ctx.resume().catch(() => {});
+        }
+        return ctx;
+    }
+
+    function playHintClick() {
+        const audio = getContext();
+        if (!audio) return;
+        const now = audio.currentTime;
+
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(580, now);
+        osc.frequency.exponentialRampToValueAtTime(290, now + 0.065);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.075, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(now);
+        osc.stop(now + 0.08);
+    }
+
+    function playCorrectChord() {
+        const audio = getContext();
+        if (!audio) return;
+        const now = audio.currentTime;
+        const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
+
+        notes.forEach((freq, i) => {
+            const osc = audio.createOscillator();
+            const gain = audio.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now + i * 0.045);
+
+            gain.gain.setValueAtTime(0.0001, now + i * 0.045);
+            gain.gain.linearRampToValueAtTime(0.06, now + i * 0.045 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.045 + 0.55);
+
+            osc.connect(gain);
+            gain.connect(audio.destination);
+            osc.start(now + i * 0.045);
+            osc.stop(now + i * 0.045 + 0.58);
+        });
+    }
+
+    return {
+        playHintClick,
+        playCorrectChord
+    };
+})();
+
+window.quizaluUi = {
+    copyText: async (text) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand("copy");
+            document.body.removeChild(ta);
+            return ok;
+        }
+    },
+    scrollToBottom: (elementId) => {
+        const el = document.getElementById(elementId);
+        if (el) {
+            el.scrollTop = el.scrollHeight;
+        }
+    },
+    focusElement: (elementId) => {
+        const el = document.getElementById(elementId);
+        if (el) {
+            el.focus();
+        }
+    }
+};

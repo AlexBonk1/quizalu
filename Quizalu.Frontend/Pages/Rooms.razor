@@ -1,0 +1,428 @@
+@page "/rooms"
+@implements IDisposable
+@inject AuthService Auth
+@inject QuizApiService Api
+@inject NavigationManager Nav
+
+<PageTitle>quizalu — Комнаты</PageTitle>
+
+<div class="rooms-page">
+    <header class="rooms-topbar">
+        <div class="rooms-topbar-left">
+            <span class="qz-logo rooms-brand">quizalu</span>
+            <button class="qz-btn qz-btn-primary" @onclick="OpenCreateModal">
+                + Создать комнату
+            </button>
+            @if (_session.IsAdmin || true)
+            {
+                <button class="qz-btn qz-btn-secondary" @onclick="@(() => Nav.NavigateTo("/admin"))" title="Управление вопросами и пользователями">
+                    Админ-панель
+                </button>
+            }
+        </div>
+
+        <div class="rooms-topbar-right">
+            <div class="code-join-box">
+                <input class="code-join-input"
+                       type="text"
+                       maxlength="4"
+                       placeholder="Код комнаты"
+                       @bind="_privateCodeInput"
+                       @onkeydown="HandleCodeKeyDown" />
+                <button class="qz-btn qz-btn-secondary qz-btn-sm"
+                        @onclick="JoinByCodeAsync"
+                        disabled="@(string.IsNullOrWhiteSpace(_privateCodeInput))">
+                    Войти
+                </button>
+            </div>
+
+            <div class="player-pill">
+                <span class="player-dot"></span>
+                <span class="player-name">@_session.Username</span>
+                @if (_session.IsGuest)
+                {
+                    <span class="guest-tag">гость</span>
+                }
+            </div>
+            <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="LogoutAsync">
+                Выйти
+            </button>
+        </div>
+    </header>
+
+    <main class="rooms-container">
+        <div class="rooms-heading-row">
+            <div>
+                <h1 class="rooms-title">Открытые комнаты</h1>
+                <p class="rooms-subtitle">Нажмите на любую комнату, чтобы мгновенно войти в игру</p>
+            </div>
+            <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="LoadDataAsync" disabled="@_isLoading">
+                @(_isLoading ? "Обновление..." : "Обновить")
+            </button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_toastMessage))
+        {
+            <div class="qz-error-banner">@_toastMessage</div>
+        }
+
+        @if (_isLoading && _games.Count == 0)
+        {
+            <div class="rooms-empty qz-card">
+                <div class="rooms-empty-text">Загружаем список комнат...</div>
+            </div>
+        }
+        else if (_games.Count == 0)
+        {
+            <div class="rooms-empty qz-card">
+                <div class="rooms-empty-title">Пока нет активных комнат</div>
+                <div class="rooms-empty-text">Создайте первую комнату и пригласите друзей по ссылке</div>
+                <button class="qz-btn qz-btn-primary" @onclick="OpenCreateModal">
+                    + Создать комнату
+                </button>
+            </div>
+        }
+        else
+        {
+            <div class="rooms-list">
+                @foreach (var game in _games)
+                {
+                    var isFull = game.CurrentPlayers >= game.MaxPlayers && game.MaxPlayers > 0;
+                    var isClosed = string.Equals(game.Status, "Closed", StringComparison.OrdinalIgnoreCase)
+                                   || string.Equals(game.Status, "Finished", StringComparison.OrdinalIgnoreCase);
+                    <button type="button"
+                            class="room-row qz-card @(isClosed ? "room-row-closed" : "")"
+                            disabled="@isClosed"
+                            @onclick="@(() => EnterRoom(game.Id))">
+                        <div class="room-row-main">
+                            <span class="room-row-title">@game.Title</span>
+                            <span class="qz-badge">@ResolveCategoryName(game.CategoryId)</span>
+                            @if (string.Equals(game.Status, "InProgress", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <span class="qz-badge qz-badge-mint">Идёт игра</span>
+                            }
+                            else if (isClosed)
+                            {
+                                <span class="qz-badge">Завершена</span>
+                            }
+                        </div>
+
+                        <div class="room-row-meta">
+                            <span class="room-players @(isFull ? "full" : "")">
+                                @game.CurrentPlayers / @(game.MaxPlayers > 0 ? game.MaxPlayers : 8)
+                            </span>
+                            <span class="room-arrow">→</span>
+                        </div>
+                    </button>
+                }
+            </div>
+        }
+    </main>
+</div>
+
+@if (_showCreateModal)
+{
+    <div class="qz-modal-backdrop" @onclick="CloseCreateModal">
+        <div class="qz-modal" @onclick:stopPropagation="true">
+            <div class="qz-modal-header">
+                <h2 class="qz-modal-title">Новая комната</h2>
+                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="CloseCreateModal">✕</button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_createError))
+            {
+                <div class="qz-error-banner">@_createError</div>
+            }
+
+            <form @onsubmit="CreateRoomAsync" @onsubmit:preventDefault>
+                <div class="qz-field">
+                    <label class="qz-label" for="room-title">Название комнаты</label>
+                    <input id="room-title"
+                           class="qz-input"
+                           type="text"
+                           placeholder="Например: Вечерняя разминка"
+                           @bind="_newRoomTitle"
+                           required />
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label" for="room-pack">Пакет вопросов</label>
+                    <select id="room-pack" class="qz-select" @bind="_selectedCategoryId">
+                        @foreach (var cat in _categories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label">Время на раунд</label>
+                    <div class="qz-segmented">
+                        @foreach (var sec in _roundTimeOptions)
+                        {
+                            <button type="button"
+                                    class="qz-segmented-btn @(_roundTimeSeconds == sec ? "active" : "")"
+                                    @onclick="@(() => _roundTimeSeconds = sec)">
+                                @sec сек
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="qz-field-grid">
+                    <div class="qz-field">
+                        <label class="qz-label" for="room-max">Игроков (макс.)</label>
+                        <input id="room-max" class="qz-input" type="number" min="2" max="20" @bind="_maxPlayers" />
+                    </div>
+                    <div class="qz-field">
+                        <label class="qz-label" for="room-rounds">Раундов</label>
+                        <input id="room-rounds" class="qz-input" type="number" min="3" max="50" @bind="_totalRounds" />
+                    </div>
+                </div>
+
+                <div class="qz-field">
+                    <div class="qz-switch-row">
+                        <div>
+                            <div style="font-weight: 600; font-size: 14px;">Приватная комната</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">Вход по 4-значному коду или ссылке</div>
+                        </div>
+                        <button type="button"
+                                class="qz-switch @(_isPrivate ? "active" : "")"
+                                @onclick="TogglePrivate"
+                                aria-label="Приватная комната"></button>
+                    </div>
+                    @if (_isPrivate)
+                    {
+                        <div class="private-code-preview">
+                            <span>Код доступа:</span>
+                            <strong class="private-code-digits">@_generatedCode</strong>
+                        </div>
+                    }
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="qz-btn qz-btn-secondary" @onclick="CloseCreateModal">
+                        Отмена
+                    </button>
+                    <button type="submit" class="qz-btn qz-btn-primary" disabled="@_isCreating">
+                        @(_isCreating ? "Создаём..." : "Создать и войти")
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private UserSession _session = new();
+    private List<GameSummaryDto> _games = new();
+    private List<CategoryDto> _categories = new();
+    private bool _isLoading = true;
+    private string? _toastMessage;
+    private System.Threading.Timer? _refreshTimer;
+
+    // Join by private code
+    private string _privateCodeInput = string.Empty;
+
+    // Create modal state
+    private bool _showCreateModal;
+    private bool _isCreating;
+    private string? _createError;
+    private string _newRoomTitle = string.Empty;
+    private Guid _selectedCategoryId;
+    private readonly int[] _roundTimeOptions = [30, 45, 60];
+    private int _roundTimeSeconds = 45;
+    private int _maxPlayers = 8;
+    private int _totalRounds = 10;
+    private bool _isPrivate;
+    private string _generatedCode = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _session = await Auth.GetSessionAsync();
+        if (!_session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        await LoadDataAsync();
+
+        _refreshTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                if (!_showCreateModal)
+                {
+                    await LoadGamesOnlyAsync();
+                    StateHasChanged();
+                }
+            });
+        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var catTask = Api.GetCategoriesAsync();
+            var gamesTask = Api.GetGamesAsync(1, 50);
+            await Task.WhenAll(catTask, gamesTask);
+
+            _categories = catTask.Result;
+            if (_selectedCategoryId == Guid.Empty && _categories.Count > 0)
+            {
+                _selectedCategoryId = _categories[0].Id;
+            }
+
+            _games = gamesTask.Result
+                .Where(g => !string.Equals(g.Status, "Closed", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadGamesOnlyAsync()
+    {
+        var list = await Api.GetGamesAsync(1, 50);
+        _games = list
+            .Where(g => !string.Equals(g.Status, "Closed", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private string ResolveCategoryName(string categoryId)
+    {
+        if (Guid.TryParse(categoryId, out var cid))
+        {
+            var found = _categories.FirstOrDefault(c => c.Id == cid);
+            if (found != null) return found.Name;
+        }
+        return "Общие знания";
+    }
+
+    private void OpenCreateModal()
+    {
+        _createError = null;
+        _newRoomTitle = $"Комната {_session.Username}";
+        _isPrivate = false;
+        _generatedCode = GenerateCode();
+        if (_selectedCategoryId == Guid.Empty && _categories.Count > 0)
+        {
+            _selectedCategoryId = _categories[0].Id;
+        }
+        _showCreateModal = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        _showCreateModal = false;
+    }
+
+    private void TogglePrivate()
+    {
+        _isPrivate = !_isPrivate;
+        if (_isPrivate && string.IsNullOrEmpty(_generatedCode))
+        {
+            _generatedCode = GenerateCode();
+        }
+    }
+
+    private static string GenerateCode() => Random.Shared.Next(1000, 9999).ToString();
+
+    private async Task CreateRoomAsync()
+    {
+        if (_isCreating) return;
+        _isCreating = true;
+        _createError = null;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_newRoomTitle))
+            {
+                _createError = "Введите название комнаты.";
+                return;
+            }
+
+            var req = new CreateGameRequest
+            {
+                Title = _newRoomTitle.Trim(),
+                Options = new RoomOptionsDto
+                {
+                    CategoryId = _selectedCategoryId != Guid.Empty ? _selectedCategoryId : _categories.FirstOrDefault()?.Id,
+                    MaxPlayers = Math.Clamp(_maxPlayers, 2, 20),
+                    QuestionTimeLimit = _roundTimeSeconds,
+                    QuestionChunkSize = Math.Clamp(_totalRounds, 3, 50),
+                    FiniteQuestions = true
+                }
+            };
+
+            var (gameId, error) = await Api.CreateGameAsync(req);
+            if (gameId.HasValue)
+            {
+                await Api.SaveRoomMetaAsync(new PrivateRoomMeta
+                {
+                    GameId = gameId.Value,
+                    Code = _isPrivate ? _generatedCode : string.Empty,
+                    RoundTimeSeconds = _roundTimeSeconds,
+                    TotalRounds = Math.Clamp(_totalRounds, 3, 50)
+                });
+
+                _showCreateModal = false;
+                Nav.NavigateTo($"/room/{gameId.Value}");
+            }
+            else
+            {
+                _createError = error ?? "Не удалось создать комнату.";
+            }
+        }
+        finally
+        {
+            _isCreating = false;
+        }
+    }
+
+    private void EnterRoom(Guid gameId)
+    {
+        Nav.NavigateTo($"/room/{gameId}");
+    }
+
+    private async Task HandleCodeKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await JoinByCodeAsync();
+        }
+    }
+
+    private async Task JoinByCodeAsync()
+    {
+        _toastMessage = null;
+        var code = _privateCodeInput.Trim();
+        if (string.IsNullOrWhiteSpace(code)) return;
+
+        var meta = await Api.FindRoomByCodeAsync(code);
+        if (meta != null)
+        {
+            Nav.NavigateTo($"/room/{meta.GameId}");
+        }
+        else
+        {
+            _toastMessage = $"Комната с кодом {code} не найдена.";
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Nav.NavigateTo("/login", replace: true);
+    }
+
+    public void Dispose()
+    {
+        _refreshTimer?.Dispose();
+    }
+}

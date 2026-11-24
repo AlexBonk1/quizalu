@@ -1,0 +1,493 @@
+@page "/admin"
+@using System.Text.Json
+@inject AuthService Auth
+@inject QuizApiService Api
+@inject IBrowserLocalStorage LocalStorage
+@inject NavigationManager Nav
+
+<PageTitle>quizalu — Админ-панель</PageTitle>
+
+<div class="admin-page">
+    <header class="admin-topbar">
+        <div class="admin-topbar-left">
+            <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => Nav.NavigateTo("/rooms"))">
+                ← К комнатам
+            </button>
+            <span class="qz-logo admin-brand">quizalu</span>
+            <span class="qz-badge qz-badge-mint">Админ-панель</span>
+        </div>
+
+        <div class="admin-tabs">
+            <button class="admin-tab @(_activeTab == "packs" ? "active" : "")"
+                    @onclick="@(() => _activeTab = "packs")">
+                Пакеты вопросов
+            </button>
+            <button class="admin-tab @(_activeTab == "users" ? "active" : "")"
+                    @onclick="@(() => _activeTab = "users")">
+                Пользователи
+            </button>
+        </div>
+    </header>
+
+    <main class="admin-container">
+        @if (!string.IsNullOrEmpty(_notice))
+        {
+            <div class="admin-notice">@_notice</div>
+        }
+
+        @if (_activeTab == "packs")
+        {
+            <section class="qz-card admin-section">
+                <div class="admin-section-header">
+                    <div>
+                        <h2 class="admin-section-title">Категории (пакеты)</h2>
+                        <p class="admin-section-sub">Синхронизировано с сервером</p>
+                    </div>
+                    <div class="inline-add-row">
+                        <input class="qz-input"
+                               style="width: 220px;"
+                               placeholder="Новая категория..."
+                               @bind="_newCategoryName" />
+                        <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="AddCategoryAsync">
+                            + Добавить
+                        </button>
+                    </div>
+                </div>
+
+                <div class="category-chips">
+                    @foreach (var cat in _categories)
+                    {
+                        <div class="category-chip">
+                            <span>@cat.Name</span>
+                            <button class="chip-del" title="Удалить категорию" @onclick="@(() => DeleteCategoryAsync(cat.Id))">✕</button>
+                        </div>
+                    }
+                    @if (_categories.Count == 0)
+                    {
+                        <span style="font-size: 13px; color: var(--text-secondary);">Категорий пока нет</span>
+                    }
+                </div>
+            </section>
+
+            <section class="qz-card admin-section">
+                <div class="admin-section-header">
+                    <div>
+                        <h2 class="admin-section-title">Вопросы (@_questions.Count)</h2>
+                        <p class="admin-section-sub">Нажмите «Изменить» для быстрого инлайн-редактирования</p>
+                    </div>
+                    <div class="admin-actions-row">
+                        <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="OpenImportModal">
+                            Импорт из CSV/JSON
+                        </button>
+                        <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="AddInlineQuestion">
+                            + Новый вопрос
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-wrap">
+                    <table class="qz-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 16%;">Категория</th>
+                                <th style="width: 46%;">Текст вопроса</th>
+                                <th style="width: 22%;">Правильный ответ</th>
+                                <th style="width: 16%; text-align: right;">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var q in _questions)
+                            {
+                                <tr>
+                                    @if (q.IsEditing)
+                                    {
+                                        <td>
+                                            <input class="qz-input table-input" @bind="q.CategoryName" />
+                                        </td>
+                                        <td>
+                                            <input class="qz-input table-input" @bind="q.Text" placeholder="Текст вопроса..." />
+                                        </td>
+                                        <td>
+                                            <input class="qz-input table-input mono-input" @bind="q.Answer" placeholder="Ответ..." />
+                                        </td>
+                                        <td style="text-align: right;">
+                                            <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="@(() => SaveQuestionAsync(q))">
+                                                Сохранить
+                                            </button>
+                                        </td>
+                                    }
+                                    else
+                                    {
+                                        <td><span class="qz-badge">@q.CategoryName</span></td>
+                                        <td class="q-text-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Text</td>
+                                        <td class="q-answer-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Answer</td>
+                                        <td style="text-align: right; white-space: nowrap;">
+                                            <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => q.IsEditing = true)">
+                                                Изменить
+                                            </button>
+                                            <button class="qz-btn qz-btn-ghost qz-btn-sm" style="color: var(--danger);" @onclick="@(() => DeleteQuestionAsync(q.Id))">
+                                                Удалить
+                                            </button>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+        else
+        {
+            <section class="qz-card admin-section">
+                <div class="admin-section-header">
+                    <div>
+                        <h2 class="admin-section-title">Пользователи</h2>
+                        <p class="admin-section-sub">Модерация и управление доступом игроков</p>
+                    </div>
+                </div>
+
+                <div class="table-wrap">
+                    <table class="qz-table">
+                        <thead>
+                            <tr>
+                                <th>Никнейм</th>
+                                <th>Email</th>
+                                <th>Роль</th>
+                                <th>Очки</th>
+                                <th>Статус</th>
+                                <th style="text-align: right;">Модерация</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var user in _users)
+                            {
+                                <tr>
+                                    <td style="font-weight: 600;">@user.Username</td>
+                                    <td style="color: var(--text-secondary);">@user.Email</td>
+                                    <td><span class="qz-badge">@user.Role</span></td>
+                                    <td style="font-family: var(--font-mono); font-size: 13px;">@user.TotalScore</td>
+                                    <td>
+                                        @if (user.IsBanned)
+                                        {
+                                            <span class="qz-badge qz-badge-danger">Заблокирован</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="qz-badge qz-badge-mint">Активен</span>
+                                        }
+                                    </td>
+                                    <td style="text-align: right;">
+                                        @if (user.IsBanned)
+                                        {
+                                            <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="@(() => ToggleBanAsync(user))">
+                                                Разблокировать
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button class="qz-btn qz-btn-danger-soft qz-btn-sm" @onclick="@(() => ToggleBanAsync(user))">
+                                                Заблокировать
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+    </main>
+</div>
+
+@if (_showImportModal)
+{
+    <div class="qz-modal-backdrop" @onclick="@(() => _showImportModal = false)">
+        <div class="qz-modal" style="max-width: 560px;" @onclick:stopPropagation="true">
+            <div class="qz-modal-header">
+                <h2 class="qz-modal-title">Импорт вопросов (CSV / JSON)</h2>
+                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => _showImportModal = false)">✕</button>
+            </div>
+
+            <div class="qz-field">
+                <label class="qz-label">Загрузить файл (.csv или .json)</label>
+                <InputFile OnChange="HandleFileSelectedAsync" accept=".csv,.json,.txt" class="qz-input" />
+            </div>
+
+            <div class="qz-field">
+                <label class="qz-label">Или вставьте данные вручную</label>
+                <textarea class="qz-textarea"
+                          rows="6"
+                          placeholder="CSV: Вопрос;Ответ;Категория&#10;или JSON: [{&quot;text&quot;:&quot;...&quot;,&quot;answer&quot;:&quot;...&quot;,&quot;category&quot;:&quot;Кино&quot;}]"
+                          @bind="_importRawText"></textarea>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_importError))
+            {
+                <div class="qz-error-banner">@_importError</div>
+            }
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
+                <button class="qz-btn qz-btn-secondary" @onclick="@(() => _showImportModal = false)">Отмена</button>
+                <button class="qz-btn qz-btn-primary" @onclick="ExecuteImportAsync">Импортировать</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string QuestionsStorageKey = "quizalu_admin_questions";
+    private const string UsersStorageKey = "quizalu_admin_users";
+
+    private string _activeTab = "packs";
+    private string? _notice;
+
+    private List<CategoryDto> _categories = new();
+    private string _newCategoryName = string.Empty;
+
+    private List<AdminQuestionItem> _questions = new();
+    private List<AdminUserItem> _users = new();
+
+    private bool _showImportModal;
+    private string _importRawText = string.Empty;
+    private string? _importError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var session = await Auth.GetSessionAsync();
+        if (!session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login?returnUrl=/admin", replace: true);
+            return;
+        }
+
+        _categories = await Api.GetCategoriesAsync();
+        await LoadAdminDataAsync(session);
+    }
+
+    private async Task LoadAdminDataAsync(UserSession currentSession)
+    {
+        var savedQuestions = await LocalStorage.GetAsync<List<AdminQuestionItem>>(QuestionsStorageKey);
+        if (savedQuestions != null && savedQuestions.Count > 0)
+        {
+            _questions = savedQuestions;
+        }
+        else
+        {
+            _questions =
+            [
+                new AdminQuestionItem { CategoryName = "Общие знания", Text = "Какая планета Солнечной системы вращается вокруг своей оси быстрее всех?", Answer = "Юпитер" },
+                new AdminQuestionItem { CategoryName = "Кино", Text = "Кто является режиссёром фильма «Начало» (2010)?", Answer = "Кристофер Нолан" },
+                new AdminQuestionItem { CategoryName = "Наука", Text = "Какой химический элемент обозначается символом Au?", Answer = "Золото" },
+                new AdminQuestionItem { CategoryName = "География", Text = "Столица какого государства — город Рейкьявик?", Answer = "Исландия" }
+            ];
+        }
+
+        var savedUsers = await LocalStorage.GetAsync<List<AdminUserItem>>(UsersStorageKey);
+        if (savedUsers != null && savedUsers.Count > 0)
+        {
+            _users = savedUsers;
+        }
+        else
+        {
+            _users =
+            [
+                new AdminUserItem { Id = currentSession.UserId != Guid.Empty ? currentSession.UserId : Guid.NewGuid(), Username = currentSession.Username, Email = string.IsNullOrEmpty(currentSession.Email) ? "player@quizalu.local" : currentSession.Email, Role = currentSession.IsAdmin ? "admin" : "player", TotalScore = 120 },
+                new AdminUserItem { Username = "alisa_k", Email = "alisa@example.com", Role = "player", TotalScore = 340 },
+                new AdminUserItem { Username = "dmitry_m", Email = "dmitry@example.com", Role = "player", TotalScore = 215 },
+                new AdminUserItem { Username = "max_quiz", Email = "max@example.com", Role = "player", TotalScore = 95 }
+            ];
+        }
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        var name = _newCategoryName.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var ok = await Api.CreateCategoryAsync(name);
+        if (ok)
+        {
+            _newCategoryName = string.Empty;
+            _categories = await Api.GetCategoriesAsync();
+            ShowNotice($"Категория «{name}» добавлена.");
+        }
+        else
+        {
+            ShowNotice("Не удалось добавить категорию (возможно, она уже существует).");
+        }
+    }
+
+    private async Task DeleteCategoryAsync(Guid id)
+    {
+        var ok = await Api.DeleteCategoryAsync(id);
+        if (ok)
+        {
+            _categories = await Api.GetCategoriesAsync();
+            ShowNotice("Категория удалена.");
+        }
+        else
+        {
+            ShowNotice("Нельзя удалить категорию, к которой привязаны вопросы в БД.");
+        }
+    }
+
+    private void AddInlineQuestion()
+    {
+        var defaultCat = _categories.FirstOrDefault()?.Name ?? "Общие знания";
+        _questions.Insert(0, new AdminQuestionItem
+        {
+            CategoryName = defaultCat,
+            Text = "",
+            Answer = "",
+            IsEditing = true
+        });
+    }
+
+    private async Task SaveQuestionAsync(AdminQuestionItem item)
+    {
+        item.Text = item.Text.Trim();
+        item.Answer = item.Answer.Trim();
+        item.CategoryName = string.IsNullOrWhiteSpace(item.CategoryName) ? "Общие знания" : item.CategoryName.Trim();
+        item.IsEditing = false;
+        await LocalStorage.SetAsync(QuestionsStorageKey, _questions);
+        ShowNotice("Изменения сохранены.");
+    }
+
+    private async Task DeleteQuestionAsync(Guid id)
+    {
+        _questions.RemoveAll(x => x.Id == id);
+        await LocalStorage.SetAsync(QuestionsStorageKey, _questions);
+        ShowNotice("Вопрос удалён.");
+    }
+
+    private void OpenImportModal()
+    {
+        _importRawText = string.Empty;
+        _importError = null;
+        _showImportModal = true;
+    }
+
+    private async Task HandleFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _importError = null;
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+            _importRawText = await reader.ReadToEndAsync();
+        }
+        catch (Exception ex)
+        {
+            _importError = $"Ошибка чтения файла: {ex.Message}";
+        }
+    }
+
+    private async Task ExecuteImportAsync()
+    {
+        _importError = null;
+        var raw = _importRawText.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            _importError = "Вставьте CSV/JSON или выберите файл.";
+            return;
+        }
+
+        var imported = new List<AdminQuestionItem>();
+        try
+        {
+            if (raw.StartsWith("[") || raw.StartsWith("{"))
+            {
+                using var doc = JsonDocument.Parse(raw);
+                var items = doc.RootElement.ValueKind == JsonValueKind.Array
+                    ? doc.RootElement.EnumerateArray().ToList()
+                    : [doc.RootElement];
+
+                foreach (var el in items)
+                {
+                    var text = el.TryGetProperty("text", out var t) ? t.GetString()
+                             : el.TryGetProperty("question", out var q) ? q.GetString() : null;
+                    var answer = el.TryGetProperty("answer", out var a) ? a.GetString() : null;
+                    var cat = el.TryGetProperty("category", out var c) ? c.GetString() : "Общие знания";
+
+                    if (!string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(answer))
+                    {
+                        imported.Add(new AdminQuestionItem
+                        {
+                            Text = text.Trim(),
+                            Answer = answer.Trim(),
+                            CategoryName = string.IsNullOrWhiteSpace(cat) ? "Общие знания" : cat.Trim()
+                        });
+                    }
+                }
+            }
+            else
+            {
+                var lines = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                foreach (var line in lines)
+                {
+                    var sep = line.Contains(';') ? ';' : ',';
+                    var parts = line.Split(sep);
+                    if (parts.Length >= 2)
+                    {
+                        var text = parts[0].Trim().Trim('"');
+                        var answer = parts[1].Trim().Trim('"');
+                        var cat = parts.Length >= 3 ? parts[2].Trim().Trim('"') : "Общие знания";
+
+                        if (text.Equals("question", StringComparison.OrdinalIgnoreCase) || text.Equals("вопрос", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        if (!string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(answer))
+                        {
+                            imported.Add(new AdminQuestionItem
+                            {
+                                Text = text,
+                                Answer = answer,
+                                CategoryName = string.IsNullOrWhiteSpace(cat) ? "Общие знания" : cat
+                            });
+                        }
+                    }
+                }
+            }
+
+            if (imported.Count == 0)
+            {
+                _importError = "Не найдено ни одной валидной строки с вопросом и ответом.";
+                return;
+            }
+
+            _questions.InsertRange(0, imported);
+            await LocalStorage.SetAsync(QuestionsStorageKey, _questions);
+            _showImportModal = false;
+            ShowNotice($"Импортировано вопросов: {imported.Count}.");
+        }
+        catch (Exception ex)
+        {
+            _importError = $"Ошибка разбора данных: {ex.Message}";
+        }
+    }
+
+    private async Task ToggleBanAsync(AdminUserItem user)
+    {
+        if (!user.IsBanned)
+        {
+            await Api.BanUserAsync(user.Id, "Нарушение правил игры");
+            user.IsBanned = true;
+            user.BanReason = "Нарушение правил игры";
+            ShowNotice($"Пользователь {user.Username} заблокирован.");
+        }
+        else
+        {
+            user.IsBanned = false;
+            user.BanReason = null;
+            ShowNotice($"Пользователь {user.Username} разблокирован.");
+        }
+        await LocalStorage.SetAsync(UsersStorageKey, _users);
+    }
+
+    private void ShowNotice(string text)
+    {
+        _notice = text;
+    }
+}

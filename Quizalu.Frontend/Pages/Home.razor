@@ -1,7 +1,25 @@
 ﻿@page "/"
+@inject AuthService Auth
+@inject NavigationManager Nav
 
-<PageTitle>Home</PageTitle>
+<div class="qz-splash">
+    <div class="qz-splash-logo">quizalu</div>
+    <div class="qz-splash-bar">
+        <div class="qz-splash-progress"></div>
+    </div>
+</div>
 
-<h1>Hello, world!</h1>
-
-Welcome to your new app.
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        var session = await Auth.GetSessionAsync();
+        if (session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/rooms", replace: true);
+        }
+        else
+        {
+            Nav.NavigateTo("/login", replace: true);
+        }
+    }
+}
