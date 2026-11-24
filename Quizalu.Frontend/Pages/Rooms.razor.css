@@ -115,6 +115,30 @@
     gap: 10px;
 }
 
+.room-row-wrap {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.room-delete-btn {
+    flex-shrink: 0;
+    width: 44px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.room-delete-btn:hover {
+    background: var(--danger-soft);
+    border-color: rgba(201, 91, 91, 0.35);
+    color: var(--danger);
+}
+
 .room-row {
     width: 100%;
     display: flex;

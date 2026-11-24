@@ -71,6 +71,11 @@
     font-weight: 600;
 }
 
+.admin-notice.error {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
 .admin-section {
     padding: 22px 24px;
 }
@@ -110,16 +115,38 @@
     gap: 8px;
 }
 
-.category-chip {
+.category-pill {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
+    gap: 6px;
+    padding: 7px 14px;
     border-radius: var(--radius-pill);
     background: var(--bg-main);
     border: 1px solid var(--border);
     font-size: 13px;
     font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.category-pill:hover {
+    border-color: var(--accent);
+}
+
+.category-pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+}
+
+.pill-select-btn {
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer;
 }
 
 .chip-del {
@@ -129,10 +156,22 @@
     cursor: pointer;
     padding: 0 2px;
     font-size: 12px;
+    line-height: 1;
+}
+
+.category-pill.active .chip-del {
+    color: rgba(255, 255, 255, 0.8);
 }
 
 .chip-del:hover {
-    color: var(--danger);
+    color: var(--danger) !important;
+}
+
+.empty-table-note {
+    padding: 28px 16px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-secondary);
 }
 
 .table-wrap {

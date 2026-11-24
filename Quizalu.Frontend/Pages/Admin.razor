@@ -2,7 +2,6 @@
 @using System.Text.Json
 @inject AuthService Auth
 @inject QuizApiService Api
-@inject IBrowserLocalStorage LocalStorage
 @inject NavigationManager Nav
 
 <PageTitle>quizalu — Админ-панель</PageTitle>
@@ -32,7 +31,7 @@
     <main class="admin-container">
         @if (!string.IsNullOrEmpty(_notice))
         {
-            <div class="admin-notice">@_notice</div>
+            <div class="admin-notice @(_noticeIsError ? "error" : "")">@_notice</div>
         }
 
         @if (_activeTab == "packs")
@@ -40,31 +39,43 @@
             <section class="qz-card admin-section">
                 <div class="admin-section-header">
                     <div>
-                        <h2 class="admin-section-title">Категории (пакеты)</h2>
-                        <p class="admin-section-sub">Синхронизировано с сервером</p>
+                        <h2 class="admin-section-title">Категории</h2>
+                        <p class="admin-section-sub">Выберите категорию, чтобы управлять её вопросами, или создайте новую</p>
                     </div>
-                    <div class="inline-add-row">
+                    <form class="inline-add-row" @onsubmit="AddCategoryAsync" @onsubmit:preventDefault>
                         <input class="qz-input"
-                               style="width: 220px;"
-                               placeholder="Новая категория..."
+                               style="width: 230px;"
+                               placeholder="Название новой категории..."
                                @bind="_newCategoryName" />
-                        <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="AddCategoryAsync">
-                            + Добавить
+                        <button type="submit" class="qz-btn qz-btn-primary qz-btn-sm" disabled="@_isBusy">
+                            + Создать
                         </button>
-                    </div>
+                    </form>
                 </div>
 
                 <div class="category-chips">
+                    <button type="button"
+                            class="category-pill @(_selectedCategoryId == null ? "active" : "")"
+                            @onclick="@(() => SelectCategoryAsync(null))">
+                        Все вопросы
+                    </button>
+
                     @foreach (var cat in _categories)
                     {
-                        <div class="category-chip">
-                            <span>@cat.Name</span>
-                            <button class="chip-del" title="Удалить категорию" @onclick="@(() => DeleteCategoryAsync(cat.Id))">✕</button>
+                        var isActive = _selectedCategoryId == cat.Id;
+                        <div class="category-pill @(isActive ? "active" : "")">
+                            <button type="button"
+                                    class="pill-select-btn"
+                                    @onclick="@(() => SelectCategoryAsync(cat.Id))">
+                                @cat.Name
+                            </button>
+                            <button type="button"
+                                    class="chip-del"
+                                    title="Удалить категорию"
+                                    @onclick="@(() => DeleteCategoryAsync(cat))">
+                                ✕
+                            </button>
                         </div>
-                    }
-                    @if (_categories.Count == 0)
-                    {
-                        <span style="font-size: 13px; color: var(--text-secondary);">Категорий пока нет</span>
                     }
                 </div>
             </section>
@@ -72,69 +83,98 @@
             <section class="qz-card admin-section">
                 <div class="admin-section-header">
                     <div>
-                        <h2 class="admin-section-title">Вопросы (@_questions.Count)</h2>
-                        <p class="admin-section-sub">Нажмите «Изменить» для быстрого инлайн-редактирования</p>
+                        <h2 class="admin-section-title">
+                            @(SelectedCategoryTitle) (@_questions.Count)
+                        </h2>
+                        <p class="admin-section-sub">Все изменения сохраняются напрямую в базу данных</p>
                     </div>
                     <div class="admin-actions-row">
                         <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="OpenImportModal">
                             Импорт из CSV/JSON
                         </button>
-                        <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="AddInlineQuestion">
+                        <button class="qz-btn qz-btn-primary qz-btn-sm"
+                                @onclick="AddInlineQuestion"
+                                disabled="@(_categories.Count == 0)">
                             + Новый вопрос
                         </button>
                     </div>
                 </div>
 
-                <div class="table-wrap">
-                    <table class="qz-table">
-                        <thead>
-                            <tr>
-                                <th style="width: 16%;">Категория</th>
-                                <th style="width: 46%;">Текст вопроса</th>
-                                <th style="width: 22%;">Правильный ответ</th>
-                                <th style="width: 16%; text-align: right;">Действия</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var q in _questions)
-                            {
+                @if (_isLoadingQuestions)
+                {
+                    <div class="empty-table-note">Загружаем вопросы...</div>
+                }
+                else if (_questions.Count == 0)
+                {
+                    <div class="empty-table-note">
+                        В этой категории пока нет вопросов. Нажмите «+ Новый вопрос», чтобы добавить первый.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="qz-table">
+                            <thead>
                                 <tr>
-                                    @if (q.IsEditing)
-                                    {
-                                        <td>
-                                            <input class="qz-input table-input" @bind="q.CategoryName" />
-                                        </td>
-                                        <td>
-                                            <input class="qz-input table-input" @bind="q.Text" placeholder="Текст вопроса..." />
-                                        </td>
-                                        <td>
-                                            <input class="qz-input table-input mono-input" @bind="q.Answer" placeholder="Ответ..." />
-                                        </td>
-                                        <td style="text-align: right;">
-                                            <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="@(() => SaveQuestionAsync(q))">
-                                                Сохранить
-                                            </button>
-                                        </td>
-                                    }
-                                    else
-                                    {
-                                        <td><span class="qz-badge">@q.CategoryName</span></td>
-                                        <td class="q-text-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Text</td>
-                                        <td class="q-answer-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Answer</td>
-                                        <td style="text-align: right; white-space: nowrap;">
-                                            <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => q.IsEditing = true)">
-                                                Изменить
-                                            </button>
-                                            <button class="qz-btn qz-btn-ghost qz-btn-sm" style="color: var(--danger);" @onclick="@(() => DeleteQuestionAsync(q.Id))">
-                                                Удалить
-                                            </button>
-                                        </td>
-                                    }
+                                    <th style="width: 19%;">Категория</th>
+                                    <th style="width: 43%;">Текст вопроса</th>
+                                    <th style="width: 22%;">Правильный ответ</th>
+                                    <th style="width: 16%; text-align: right;">Действия</th>
                                 </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+                            </thead>
+                            <tbody>
+                                @foreach (var q in _questions)
+                                {
+                                    <tr>
+                                        @if (q.IsEditing)
+                                        {
+                                            <td>
+                                                <select class="qz-select table-input" @bind="q.CategoryId">
+                                                    @if (q.CategoryId == Guid.Empty)
+                                                    {
+                                                        <option value="@Guid.Empty" disabled>Выберите категорию...</option>
+                                                    }
+                                                    @foreach (var cat in _categories)
+                                                    {
+                                                        <option value="@cat.Id">@cat.Name</option>
+                                                    }
+                                                </select>
+                                            </td>
+                                            <td>
+                                                <input class="qz-input table-input" @bind="q.Text" placeholder="Текст вопроса..." />
+                                            </td>
+                                            <td>
+                                                <input class="qz-input table-input mono-input" @bind="q.Answer" placeholder="Ответ..." />
+                                            </td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="@(() => SaveQuestionAsync(q))">
+                                                    Сохранить
+                                                </button>
+                                                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => CancelEdit(q))">
+                                                    ✕
+                                                </button>
+                                            </td>
+                                        }
+                                        else
+                                        {
+                                            <td><span class="qz-badge">@q.CategoryName</span></td>
+                                            <td class="q-text-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Text</td>
+                                            <td class="q-answer-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Answer</td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => q.IsEditing = true)">
+                                                    Изменить
+                                                </button>
+                                                <button class="qz-btn qz-btn-ghost qz-btn-sm" style="color: var(--danger);" @onclick="@(() => DeleteQuestionAsync(q))">
+                                                    Удалить
+                                                </button>
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
             </section>
         }
         else
@@ -142,8 +182,8 @@
             <section class="qz-card admin-section">
                 <div class="admin-section-header">
                     <div>
-                        <h2 class="admin-section-title">Пользователи</h2>
-                        <p class="admin-section-sub">Модерация и управление доступом игроков</p>
+                        <h2 class="admin-section-title">Пользователи (@_users.Count)</h2>
+                        <p class="admin-section-sub">Назначение администраторов и модерация игроков</p>
                     </div>
                 </div>
 
@@ -227,6 +267,16 @@
             </div>
 
             <div class="qz-field">
+                <label class="qz-label">Категория для импорта</label>
+                <select class="qz-select" @bind="_importTargetCategoryId">
+                    @foreach (var cat in _categories)
+                    {
+                        <option value="@cat.Id">@cat.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="qz-field">
                 <label class="qz-label">Загрузить файл (.csv или .json)</label>
                 <InputFile OnChange="HandleFileSelectedAsync" accept=".csv,.json,.txt" class="qz-input" />
             </div>
@@ -235,7 +285,7 @@
                 <label class="qz-label">Или вставьте данные вручную</label>
                 <textarea class="qz-textarea"
                           rows="6"
-                          placeholder="CSV: Вопрос;Ответ;Категория&#10;или JSON: [{&quot;text&quot;:&quot;...&quot;,&quot;answer&quot;:&quot;...&quot;,&quot;category&quot;:&quot;Кино&quot;}]"
+                          placeholder="CSV: Вопрос;Ответ&#10;или JSON: [{&quot;text&quot;:&quot;...&quot;,&quot;answer&quot;:&quot;...&quot;}]"
                           @bind="_importRawText"></textarea>
             </div>
 
@@ -253,21 +303,29 @@
 }
 
 @code {
-    private const string QuestionsStorageKey = "quizalu_admin_questions";
-
     private UserSession _currentSession = new();
     private string _activeTab = "packs";
     private string? _notice;
+    private bool _noticeIsError;
+    private bool _isBusy;
+    private bool _isLoadingQuestions;
 
     private List<CategoryDto> _categories = new();
+    private Guid? _selectedCategoryId = null; // null = Все вопросы
     private string _newCategoryName = string.Empty;
 
     private List<AdminQuestionItem> _questions = new();
     private List<AdminUserItem> _users = new();
 
     private bool _showImportModal;
+    private Guid _importTargetCategoryId;
     private string _importRawText = string.Empty;
     private string? _importError;
+
+    private string SelectedCategoryTitle =>
+        _selectedCategoryId == null
+            ? "Все вопросы"
+            : _categories.FirstOrDefault(c => c.Id == _selectedCategoryId)?.Name ?? "Вопросы";
 
     protected override async Task OnInitializedAsync()
     {
@@ -284,96 +342,214 @@
             return;
         }
 
-        _categories = await Api.GetCategoriesAsync();
-        await LoadAdminDataAsync();
+        await LoadInitialDataAsync();
     }
 
-    private async Task LoadAdminDataAsync()
+    private async Task LoadInitialDataAsync()
     {
-        var savedQuestions = await LocalStorage.GetAsync<List<AdminQuestionItem>>(QuestionsStorageKey);
-        if (savedQuestions != null && savedQuestions.Count > 0)
-        {
-            _questions = savedQuestions;
-        }
-        else
-        {
-            _questions =
-            [
-                new AdminQuestionItem { CategoryName = "Общие знания", Text = "Какая планета Солнечной системы вращается вокруг своей оси быстрее всех?", Answer = "Юпитер" },
-                new AdminQuestionItem { CategoryName = "Кино", Text = "Кто является режиссёром фильма «Начало» (2010)?", Answer = "Кристофер Нолан" },
-                new AdminQuestionItem { CategoryName = "Наука", Text = "Какой химический элемент обозначается символом Au?", Answer = "Золото" },
-                new AdminQuestionItem { CategoryName = "География", Text = "Столица какого государства — город Рейкьявик?", Answer = "Исландия" }
-            ];
-        }
-
+        _categories = await Api.GetCategoriesAsync();
         _users = await Api.GetUsersAsync();
+        await LoadQuestionsAsync();
+    }
+
+    private async Task LoadQuestionsAsync()
+    {
+        _isLoadingQuestions = true;
+        try
+        {
+            _questions = await Api.GetQuestionsAsync(_selectedCategoryId);
+        }
+        finally
+        {
+            _isLoadingQuestions = false;
+        }
+    }
+
+    private async Task SelectCategoryAsync(Guid? categoryId)
+    {
+        _selectedCategoryId = categoryId;
+        await LoadQuestionsAsync();
     }
 
     private async Task AddCategoryAsync()
     {
         var name = _newCategoryName.Trim();
-        if (string.IsNullOrWhiteSpace(name)) return;
+        if (string.IsNullOrWhiteSpace(name) || _isBusy) return;
 
-        var ok = await Api.CreateCategoryAsync(name);
-        if (ok)
+        _isBusy = true;
+        try
         {
-            _newCategoryName = string.Empty;
-            _categories = await Api.GetCategoriesAsync();
-            ShowNotice($"Категория «{name}» добавлена.");
+            var ok = await Api.CreateCategoryAsync(name);
+            if (ok)
+            {
+                _newCategoryName = string.Empty;
+                _categories = await Api.GetCategoriesAsync();
+                var created = _categories.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (created != null)
+                {
+                    _selectedCategoryId = created.Id;
+                    await LoadQuestionsAsync();
+                }
+                ShowNotice($"Категория «{name}» создана и выбрана.");
+            }
+            else
+            {
+                ShowNotice("Не удалось создать категорию (возможно, такое название уже есть).", isError: true);
+            }
         }
-        else
+        finally
         {
-            ShowNotice("Не удалось добавить категорию (возможно, она уже существует).");
+            _isBusy = false;
         }
     }
 
-    private async Task DeleteCategoryAsync(Guid id)
+    private async Task DeleteCategoryAsync(CategoryDto cat)
     {
-        var ok = await Api.DeleteCategoryAsync(id);
+        var ok = await Api.DeleteCategoryAsync(cat.Id);
         if (ok)
         {
+            if (_selectedCategoryId == cat.Id)
+            {
+                _selectedCategoryId = null;
+            }
             _categories = await Api.GetCategoriesAsync();
-            ShowNotice("Категория удалена.");
+            await LoadQuestionsAsync();
+            ShowNotice($"Категория «{cat.Name}» удалена.");
         }
         else
         {
-            ShowNotice("Нельзя удалить категорию, к которой привязаны вопросы в БД.");
+            ShowNotice("Сначала удалите или перенесите вопросы из этой категории.", isError: true);
         }
     }
 
     private void AddInlineQuestion()
     {
-        var defaultCat = _categories.FirstOrDefault()?.Name ?? "Общие знания";
+        // If "Все вопросы" is selected, leave CategoryId empty so admin explicitly picks a category in the dropdown
+        var preselectedCatId = _selectedCategoryId ?? Guid.Empty;
+        var catName = _categories.FirstOrDefault(c => c.Id == preselectedCatId)?.Name ?? string.Empty;
+
         _questions.Insert(0, new AdminQuestionItem
         {
-            CategoryName = defaultCat,
-            Text = "",
-            Answer = "",
-            IsEditing = true
+            Id = Guid.NewGuid(),
+            CategoryId = preselectedCatId,
+            CategoryName = catName,
+            Text = string.Empty,
+            Answer = string.Empty,
+            IsEditing = true,
+            IsNew = true
         });
     }
 
     private async Task SaveQuestionAsync(AdminQuestionItem item)
     {
-        item.Text = item.Text.Trim();
-        item.Answer = item.Answer.Trim();
-        item.CategoryName = string.IsNullOrWhiteSpace(item.CategoryName) ? "Общие знания" : item.CategoryName.Trim();
-        item.IsEditing = false;
-        await LocalStorage.SetAsync(QuestionsStorageKey, _questions);
-        ShowNotice("Изменения сохранены.");
+        if (item.CategoryId == Guid.Empty)
+        {
+            ShowNotice("Выберите категорию для вопроса.", isError: true);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.Text) || string.IsNullOrWhiteSpace(item.Answer))
+        {
+            ShowNotice("Заполните текст вопроса и правильный ответ.", isError: true);
+            return;
+        }
+
+        var req = new SaveQuestionRequest
+        {
+            CategoryId = item.CategoryId,
+            Text = item.Text.Trim(),
+            Answer = item.Answer.Trim(),
+            Difficulty = item.Difficulty
+        };
+
+        if (item.IsNew)
+        {
+            var created = await Api.CreateQuestionAsync(req);
+            if (created != null)
+            {
+                item.Id = created.Id;
+                item.CategoryId = created.CategoryId;
+                item.CategoryName = created.CategoryName;
+                item.Text = created.Text;
+                item.Answer = created.Answer;
+                item.IsNew = false;
+                item.IsEditing = false;
+
+                if (_selectedCategoryId.HasValue && _selectedCategoryId.Value != created.CategoryId)
+                {
+                    _questions.Remove(item);
+                }
+
+                ShowNotice("Вопрос добавлен в базу данных.");
+            }
+            else
+            {
+                ShowNotice("Не удалось сохранить вопрос.", isError: true);
+            }
+        }
+        else
+        {
+            var updated = await Api.UpdateQuestionAsync(item.Id, req);
+            if (updated != null)
+            {
+                item.CategoryId = updated.CategoryId;
+                item.CategoryName = updated.CategoryName;
+                item.Text = updated.Text;
+                item.Answer = updated.Answer;
+                item.IsEditing = false;
+
+                if (_selectedCategoryId.HasValue && _selectedCategoryId.Value != updated.CategoryId)
+                {
+                    _questions.Remove(item);
+                }
+
+                ShowNotice("Вопрос обновлён.");
+            }
+            else
+            {
+                ShowNotice("Не удалось обновить вопрос.", isError: true);
+            }
+        }
     }
 
-    private async Task DeleteQuestionAsync(Guid id)
+    private async Task CancelEdit(AdminQuestionItem item)
     {
-        _questions.RemoveAll(x => x.Id == id);
-        await LocalStorage.SetAsync(QuestionsStorageKey, _questions);
-        ShowNotice("Вопрос удалён.");
+        if (item.IsNew)
+        {
+            _questions.Remove(item);
+        }
+        else
+        {
+            item.IsEditing = false;
+            await LoadQuestionsAsync();
+        }
+    }
+
+    private async Task DeleteQuestionAsync(AdminQuestionItem item)
+    {
+        if (item.IsNew)
+        {
+            _questions.Remove(item);
+            return;
+        }
+
+        var ok = await Api.DeleteQuestionAsync(item.Id);
+        if (ok)
+        {
+            _questions.Remove(item);
+            ShowNotice("Вопрос удалён.");
+        }
+        else
+        {
+            ShowNotice("Не удалось удалить вопрос.", isError: true);
+        }
     }
 
     private void OpenImportModal()
     {
         _importRawText = string.Empty;
         _importError = null;
+        _importTargetCategoryId = _selectedCategoryId ?? _categories.FirstOrDefault()?.Id ?? Guid.Empty;
         _showImportModal = true;
     }
 
@@ -402,30 +578,35 @@
             return;
         }
 
-        var imported = new List<AdminQuestionItem>();
+        if (_importTargetCategoryId == Guid.Empty)
+        {
+            _importError = "Выберите категорию для импорта.";
+            return;
+        }
+
+        var itemsToImport = new List<SaveQuestionRequest>();
         try
         {
             if (raw.StartsWith("[") || raw.StartsWith("{"))
             {
                 using var doc = JsonDocument.Parse(raw);
-                var items = doc.RootElement.ValueKind == JsonValueKind.Array
+                var elements = doc.RootElement.ValueKind == JsonValueKind.Array
                     ? doc.RootElement.EnumerateArray().ToList()
                     : [doc.RootElement];
 
-                foreach (var el in items)
+                foreach (var el in elements)
                 {
                     var text = el.TryGetProperty("text", out var t) ? t.GetString()
                              : el.TryGetProperty("question", out var q) ? q.GetString() : null;
                     var answer = el.TryGetProperty("answer", out var a) ? a.GetString() : null;
-                    var cat = el.TryGetProperty("category", out var c) ? c.GetString() : "Общие знания";
 
                     if (!string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(answer))
                     {
-                        imported.Add(new AdminQuestionItem
+                        itemsToImport.Add(new SaveQuestionRequest
                         {
+                            CategoryId = _importTargetCategoryId,
                             Text = text.Trim(),
-                            Answer = answer.Trim(),
-                            CategoryName = string.IsNullOrWhiteSpace(cat) ? "Общие знания" : cat.Trim()
+                            Answer = answer.Trim()
                         });
                     }
                 }
@@ -441,34 +622,33 @@
                     {
                         var text = parts[0].Trim().Trim('"');
                         var answer = parts[1].Trim().Trim('"');
-                        var cat = parts.Length >= 3 ? parts[2].Trim().Trim('"') : "Общие знания";
 
                         if (text.Equals("question", StringComparison.OrdinalIgnoreCase) || text.Equals("вопрос", StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         if (!string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(answer))
                         {
-                            imported.Add(new AdminQuestionItem
+                            itemsToImport.Add(new SaveQuestionRequest
                             {
+                                CategoryId = _importTargetCategoryId,
                                 Text = text,
-                                Answer = answer,
-                                CategoryName = string.IsNullOrWhiteSpace(cat) ? "Общие знания" : cat
+                                Answer = answer
                             });
                         }
                     }
                 }
             }
 
-            if (imported.Count == 0)
+            if (itemsToImport.Count == 0)
             {
                 _importError = "Не найдено ни одной валидной строки с вопросом и ответом.";
                 return;
             }
 
-            _questions.InsertRange(0, imported);
-            await LocalStorage.SetAsync(QuestionsStorageKey, _questions);
+            var count = await Api.ImportQuestionsAsync(itemsToImport);
             _showImportModal = false;
-            ShowNotice($"Импортировано вопросов: {imported.Count}.");
+            await LoadQuestionsAsync();
+            ShowNotice($"Импортировано в базу данных: {count} вопросов.");
         }
         catch (Exception ex)
         {
@@ -489,7 +669,7 @@
         }
         else
         {
-            ShowNotice("Не удалось изменить роль пользователя.");
+            ShowNotice("Не удалось изменить роль пользователя.", isError: true);
         }
     }
 
@@ -510,8 +690,9 @@
         }
     }
 
-    private void ShowNotice(string text)
+    private void ShowNotice(string text, bool isError = false)
     {
         _notice = text;
+        _noticeIsError = isError;
     }
 }

@@ -94,30 +94,43 @@
                     var isFull = game.CurrentPlayers >= game.MaxPlayers && game.MaxPlayers > 0;
                     var isClosed = string.Equals(game.Status, "Closed", StringComparison.OrdinalIgnoreCase)
                                    || string.Equals(game.Status, "Finished", StringComparison.OrdinalIgnoreCase);
-                    <button type="button"
-                            class="room-row qz-card @(isClosed ? "room-row-closed" : "")"
-                            disabled="@isClosed"
-                            @onclick="@(() => EnterRoom(game.Id))">
-                        <div class="room-row-main">
-                            <span class="room-row-title">@game.Title</span>
-                            <span class="qz-badge">@ResolveCategoryName(game.CategoryId)</span>
-                            @if (string.Equals(game.Status, "InProgress", StringComparison.OrdinalIgnoreCase))
-                            {
-                                <span class="qz-badge qz-badge-mint">Идёт игра</span>
-                            }
-                            else if (isClosed)
-                            {
-                                <span class="qz-badge">Завершена</span>
-                            }
-                        </div>
+                    var canDelete = _session.IsAdmin || (game.OwnerId != Guid.Empty && game.OwnerId == _session.UserId);
+                    <div class="room-row-wrap">
+                        <button type="button"
+                                class="room-row qz-card @(isClosed ? "room-row-closed" : "")"
+                                disabled="@isClosed"
+                                @onclick="@(() => EnterRoom(game.Id))">
+                            <div class="room-row-main">
+                                <span class="room-row-title">@game.Title</span>
+                                <span class="qz-badge">@ResolveCategoryName(game.CategoryId)</span>
+                                @if (string.Equals(game.Status, "InProgress", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <span class="qz-badge qz-badge-mint">Идёт игра</span>
+                                }
+                                else if (isClosed)
+                                {
+                                    <span class="qz-badge">Завершена</span>
+                                }
+                            </div>
 
-                        <div class="room-row-meta">
-                            <span class="room-players @(isFull ? "full" : "")">
-                                @game.CurrentPlayers / @(game.MaxPlayers > 0 ? game.MaxPlayers : 8)
-                            </span>
-                            <span class="room-arrow">→</span>
-                        </div>
-                    </button>
+                            <div class="room-row-meta">
+                                <span class="room-players @(isFull ? "full" : "")">
+                                    @game.CurrentPlayers / @(game.MaxPlayers > 0 ? game.MaxPlayers : 8)
+                                </span>
+                                <span class="room-arrow">→</span>
+                            </div>
+                        </button>
+
+                        @if (canDelete)
+                        {
+                            <button type="button"
+                                    class="room-delete-btn"
+                                    title="Удалить комнату"
+                                    @onclick="@(() => DeleteRoomAsync(game.Id))">
+                                ✕
+                            </button>
+                        }
+                    </div>
                 }
             </div>
         }
@@ -390,6 +403,20 @@
     private void EnterRoom(Guid gameId)
     {
         Nav.NavigateTo($"/room/{gameId}");
+    }
+
+    private async Task DeleteRoomAsync(Guid gameId)
+    {
+        _toastMessage = null;
+        var ok = await Api.DeleteGameAsync(gameId);
+        if (ok)
+        {
+            _games.RemoveAll(g => g.Id == gameId);
+        }
+        else
+        {
+            _toastMessage = "Не удалось удалить комнату.";
+        }
     }
 
     private async Task HandleCodeKeyDown(KeyboardEventArgs e)

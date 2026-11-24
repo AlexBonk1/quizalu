@@ -130,12 +130,21 @@ public class HintEventDto
 public class AdminQuestionItem
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string CategoryName { get; set; } = "Общие знания";
+    public Guid CategoryId { get; set; }
+    public string CategoryName { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
     public string Answer { get; set; } = string.Empty;
     public int Difficulty { get; set; } = 3;
-    public string Status { get; set; } = "approved";
     public bool IsEditing { get; set; }
+    public bool IsNew { get; set; }
+}
+
+public class SaveQuestionRequest
+{
+    public Guid CategoryId { get; set; }
+    public string Text { get; set; } = string.Empty;
+    public string Answer { get; set; } = string.Empty;
+    public int Difficulty { get; set; } = 3;
 }
 
 public class AdminUserItem

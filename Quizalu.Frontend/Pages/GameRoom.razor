@@ -116,6 +116,13 @@
                     {
                         <div class="lobby-wait-note">Ждём, пока создатель начнёт игру...</div>
                     }
+
+                    @if (_isOwner || _session.IsAdmin)
+                    {
+                        <button class="qz-btn qz-btn-danger-soft qz-btn-sm" @onclick="DeleteRoomAsync">
+                            Удалить комнату
+                        </button>
+                    }
                 </div>
             </div>
         }
@@ -906,6 +913,19 @@
             try { await _hub.InvokeAsync("LeaveGame", GameId); } catch { }
         }
         Nav.NavigateTo("/rooms");
+    }
+
+    private async Task DeleteRoomAsync()
+    {
+        var ok = await Api.DeleteGameAsync(GameId);
+        if (ok)
+        {
+            Nav.NavigateTo("/rooms", replace: true);
+        }
+        else
+        {
+            _connectionError = "Не удалось удалить комнату.";
+        }
     }
 
     private async Task CopyInviteLinkAsync()

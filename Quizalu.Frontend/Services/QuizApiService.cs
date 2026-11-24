@@ -89,6 +89,96 @@ public class QuizApiService
         }
     }
 
+    public async Task<bool> DeleteGameAsync(Guid id)
+    {
+        try
+        {
+            var resp = await _http.DeleteAsync($"games/{id}");
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<List<AdminQuestionItem>> GetQuestionsAsync(Guid? categoryId = null)
+    {
+        try
+        {
+            var url = categoryId.HasValue && categoryId.Value != Guid.Empty
+                ? $"questions?categoryId={categoryId.Value}"
+                : "questions";
+            var result = await _http.GetFromJsonAsync<List<AdminQuestionItem>>(url);
+            return result ?? new List<AdminQuestionItem>();
+        }
+        catch
+        {
+            return new List<AdminQuestionItem>();
+        }
+    }
+
+    public async Task<AdminQuestionItem?> CreateQuestionAsync(SaveQuestionRequest req)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync("questions", req);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AdminQuestionItem>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<AdminQuestionItem?> UpdateQuestionAsync(Guid id, SaveQuestionRequest req)
+    {
+        try
+        {
+            var resp = await _http.PutAsJsonAsync($"questions/{id}", req);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AdminQuestionItem>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<bool> DeleteQuestionAsync(Guid id)
+    {
+        try
+        {
+            var resp = await _http.DeleteAsync($"questions/{id}");
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<int> ImportQuestionsAsync(List<SaveQuestionRequest> items)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync("questions/import", new { Items = items });
+            if (!resp.IsSuccessStatusCode) return 0;
+            var res = await resp.Content.ReadFromJsonAsync<ImportResult>();
+            return res?.Imported ?? 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private class ImportResult
+    {
+        public int Imported { get; set; }
+    }
+
     public async Task<bool> BanUserAsync(Guid userId, string reason)
     {
         try
