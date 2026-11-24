@@ -54,6 +54,7 @@ public class DeleteCategory : IEndpoint
             var result = await Handle(req, validator, connectionService, ct);
             
             return result.ToResult();
-        }).AddEndpointFilter<ValidationFilter<Request>>();
+        }).AddEndpointFilter<ValidationFilter<Request>>()
+        .RequireAuthorization(policy => policy.RequireRole("admin"));
     }
 }

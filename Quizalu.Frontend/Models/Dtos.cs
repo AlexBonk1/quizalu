@@ -143,8 +143,9 @@ public class AdminUserItem
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Username { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
-    public string Role { get; set; } = "player";
-    public int TotalScore { get; set; }
+    public List<string> Roles { get; set; } = new();
+    public bool IsAdmin => Roles.Any(r => r.Equals("admin", StringComparison.OrdinalIgnoreCase));
+    public string RoleDisplay => IsAdmin ? "admin" : "player";
     public bool IsBanned { get; set; }
     public string? BanReason { get; set; }
 }

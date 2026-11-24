@@ -48,7 +48,7 @@ public class CreateGameSlice : IEndpoint
         var lobbyEntries = new[]
         {
             new HashEntry("title", req.Title),
-            new HashEntry("category_id", req.Options.CategoryId.ToString()),
+            new HashEntry("category_id", req.Options.CategoryId.HasValue && req.Options.CategoryId.Value != Guid.Empty ? req.Options.CategoryId.Value.ToString() : string.Empty),
             new HashEntry("max_players", req.Options.MaxPlayers),
             new HashEntry("current_players", 1),
             new HashEntry("status", "Lobby"),

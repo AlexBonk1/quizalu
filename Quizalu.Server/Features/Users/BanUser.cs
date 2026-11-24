@@ -34,6 +34,7 @@ public class BanUser : IEndpoint
             }
 
             return Results.NoContent();
-        });
+        })
+        .RequireAuthorization(policy => policy.RequireRole("admin"));
     }
 }

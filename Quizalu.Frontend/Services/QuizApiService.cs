@@ -102,6 +102,32 @@ public class QuizApiService
         }
     }
 
+    public async Task<List<AdminUserItem>> GetUsersAsync()
+    {
+        try
+        {
+            var result = await _http.GetFromJsonAsync<List<AdminUserItem>>("users");
+            return result ?? new List<AdminUserItem>();
+        }
+        catch
+        {
+            return new List<AdminUserItem>();
+        }
+    }
+
+    public async Task<bool> SetUserAdminRoleAsync(Guid userId, bool isAdmin)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync($"users/{userId}/role", new { IsAdmin = isAdmin });
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task SaveRoomMetaAsync(PrivateRoomMeta meta)
     {
         var list = await _localStorage.GetAsync<List<PrivateRoomMeta>>(PrivateRoomsKey) ?? new();

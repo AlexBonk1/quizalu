@@ -42,6 +42,7 @@ public class CreateCategory : IEndpoint
             var result = await Handle(req, validator, connection, ct);
             return result.ToResult();
         })
-        .AddEndpointFilter<ValidationFilter<Request>>();
+        .AddEndpointFilter<ValidationFilter<Request>>()
+        .RequireAuthorization(policy => policy.RequireRole("admin"));
     }
 }

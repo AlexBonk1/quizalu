@@ -13,7 +13,7 @@
             <button class="qz-btn qz-btn-primary" @onclick="OpenCreateModal">
                 + Создать комнату
             </button>
-            @if (_session.IsAdmin || true)
+            @if (_session.IsAdmin)
             {
                 <button class="qz-btn qz-btn-secondary" @onclick="@(() => Nav.NavigateTo("/admin"))" title="Управление вопросами и пользователями">
                     Админ-панель
@@ -152,6 +152,7 @@
                 <div class="qz-field">
                     <label class="qz-label" for="room-pack">Пакет вопросов</label>
                     <select id="room-pack" class="qz-select" @bind="_selectedCategoryId">
+                        <option value="@Guid.Empty">Все категории</option>
                         @foreach (var cat in _categories)
                         {
                             <option value="@cat.Id">@cat.Name</option>
@@ -275,10 +276,6 @@
             await Task.WhenAll(catTask, gamesTask);
 
             _categories = catTask.Result;
-            if (_selectedCategoryId == Guid.Empty && _categories.Count > 0)
-            {
-                _selectedCategoryId = _categories[0].Id;
-            }
 
             _games = gamesTask.Result
                 .Where(g => !string.Equals(g.Status, "Closed", StringComparison.OrdinalIgnoreCase))
@@ -300,12 +297,16 @@
 
     private string ResolveCategoryName(string categoryId)
     {
+        if (string.IsNullOrWhiteSpace(categoryId))
+            return "Все категории";
+
         if (Guid.TryParse(categoryId, out var cid))
         {
+            if (cid == Guid.Empty) return "Все категории";
             var found = _categories.FirstOrDefault(c => c.Id == cid);
             if (found != null) return found.Name;
         }
-        return "Общие знания";
+        return "Все категории";
     }
 
     private void OpenCreateModal()
@@ -314,10 +315,7 @@
         _newRoomTitle = $"Комната {_session.Username}";
         _isPrivate = false;
         _generatedCode = GenerateCode();
-        if (_selectedCategoryId == Guid.Empty && _categories.Count > 0)
-        {
-            _selectedCategoryId = _categories[0].Id;
-        }
+        _selectedCategoryId = Guid.Empty;
         _showCreateModal = true;
     }
 
@@ -356,7 +354,7 @@
                 Title = _newRoomTitle.Trim(),
                 Options = new RoomOptionsDto
                 {
-                    CategoryId = _selectedCategoryId != Guid.Empty ? _selectedCategoryId : _categories.FirstOrDefault()?.Id,
+                    CategoryId = _selectedCategoryId == Guid.Empty ? null : _selectedCategoryId,
                     MaxPlayers = Math.Clamp(_maxPlayers, 2, 20),
                     QuestionTimeLimit = _roundTimeSeconds,
                     QuestionChunkSize = Math.Clamp(_totalRounds, 3, 50),

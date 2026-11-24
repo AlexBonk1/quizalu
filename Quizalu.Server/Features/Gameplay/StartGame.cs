@@ -82,14 +82,21 @@ public class StartGame
                 return Error.Validation(description: "Game has already started or finished.");
             }
 
-            if (!Guid.TryParse(categoryIdStr, out var categoryId))
+            using var connection = await _db.CreateConnectionAsync();
+            List<Question> allCategoryQuestions;
+
+            if (Guid.TryParse(categoryIdStr, out var categoryId) && categoryId != Guid.Empty)
             {
-                return Error.Validation(description: "Invalid category ID.");
+                const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId";
+                allCategoryQuestions = (await connection.QueryAsync<Question>(sql, new { CategoryId = categoryId })).ToList();
+            }
+            else
+            {
+                // Virtual "All Categories" mode: include questions from every category
+                const string sqlAll = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions";
+                allCategoryQuestions = (await connection.QueryAsync<Question>(sqlAll)).ToList();
             }
 
-            using var connection = await _db.CreateConnectionAsync();
-            const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId";
-            var allCategoryQuestions = (await connection.QueryAsync<Question>(sql, new { CategoryId = categoryId })).ToList();
             var questionsList = allCategoryQuestions
                 .OrderBy(_ => Random.Shared.Next())
                 .Take(chunkSizeFetched)

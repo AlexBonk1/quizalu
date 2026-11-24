@@ -410,10 +410,14 @@
             _roomTitle = string.IsNullOrWhiteSpace(details.Title) ? "Комната" : details.Title;
             _ownerId = details.OwnerId;
 
-            if (Guid.TryParse(details.CategoryId, out var cid))
+            if (Guid.TryParse(details.CategoryId, out var cid) && cid != Guid.Empty)
             {
                 var cat = categories.FirstOrDefault(c => c.Id == cid);
-                if (cat != null) _categoryName = cat.Name;
+                _categoryName = cat?.Name ?? "Все категории";
+            }
+            else
+            {
+                _categoryName = "Все категории";
             }
 
             _players.Clear();

@@ -154,19 +154,26 @@
                                 <th>Никнейм</th>
                                 <th>Email</th>
                                 <th>Роль</th>
-                                <th>Очки</th>
                                 <th>Статус</th>
-                                <th style="text-align: right;">Модерация</th>
+                                <th style="text-align: right;">Управление</th>
                             </tr>
                         </thead>
                         <tbody>
                             @foreach (var user in _users)
                             {
+                                var isSelf = user.Id == _currentSession.UserId;
                                 <tr>
-                                    <td style="font-weight: 600;">@user.Username</td>
-                                    <td style="color: var(--text-secondary);">@user.Email</td>
-                                    <td><span class="qz-badge">@user.Role</span></td>
-                                    <td style="font-family: var(--font-mono); font-size: 13px;">@user.TotalScore</td>
+                                    <td style="font-weight: 600;">
+                                        @user.Username
+                                        @if (isSelf)
+                                        {
+                                            <span style="font-size: 11px; color: var(--text-secondary); margin-left: 6px;">(вы)</span>
+                                        }
+                                    </td>
+                                    <td style="color: var(--text-secondary);">@(string.IsNullOrWhiteSpace(user.Email) ? "—" : user.Email)</td>
+                                    <td>
+                                        <span class="qz-badge @(user.IsAdmin ? "qz-badge-mint" : "")">@user.RoleDisplay</span>
+                                    </td>
                                     <td>
                                         @if (user.IsBanned)
                                         {
@@ -177,18 +184,27 @@
                                             <span class="qz-badge qz-badge-mint">Активен</span>
                                         }
                                     </td>
-                                    <td style="text-align: right;">
-                                        @if (user.IsBanned)
+                                    <td style="text-align: right; white-space: nowrap;">
+                                        @if (!isSelf)
                                         {
-                                            <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="@(() => ToggleBanAsync(user))">
-                                                Разблокировать
+                                            <button class="qz-btn qz-btn-secondary qz-btn-sm"
+                                                    style="margin-right: 6px;"
+                                                    @onclick="@(() => ToggleAdminRoleAsync(user))">
+                                                @(user.IsAdmin ? "Снять админа" : "Назначить админом")
                                             </button>
-                                        }
-                                        else
-                                        {
-                                            <button class="qz-btn qz-btn-danger-soft qz-btn-sm" @onclick="@(() => ToggleBanAsync(user))">
-                                                Заблокировать
-                                            </button>
+
+                                            @if (user.IsBanned)
+                                            {
+                                                <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="@(() => ToggleBanAsync(user))">
+                                                    Разблокировать
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <button class="qz-btn qz-btn-danger-soft qz-btn-sm" @onclick="@(() => ToggleBanAsync(user))">
+                                                    Заблокировать
+                                                </button>
+                                            }
                                         }
                                     </td>
                                 </tr>
@@ -238,8 +254,8 @@
 
 @code {
     private const string QuestionsStorageKey = "quizalu_admin_questions";
-    private const string UsersStorageKey = "quizalu_admin_users";
 
+    private UserSession _currentSession = new();
     private string _activeTab = "packs";
     private string? _notice;
 
@@ -255,18 +271,24 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var session = await Auth.GetSessionAsync();
-        if (!session.IsAuthenticated)
+        _currentSession = await Auth.GetSessionAsync();
+        if (!_currentSession.IsAuthenticated)
         {
             Nav.NavigateTo("/login?returnUrl=/admin", replace: true);
             return;
         }
 
+        if (!_currentSession.IsAdmin)
+        {
+            Nav.NavigateTo("/rooms", replace: true);
+            return;
+        }
+
         _categories = await Api.GetCategoriesAsync();
-        await LoadAdminDataAsync(session);
+        await LoadAdminDataAsync();
     }
 
-    private async Task LoadAdminDataAsync(UserSession currentSession)
+    private async Task LoadAdminDataAsync()
     {
         var savedQuestions = await LocalStorage.GetAsync<List<AdminQuestionItem>>(QuestionsStorageKey);
         if (savedQuestions != null && savedQuestions.Count > 0)
@@ -284,21 +306,7 @@
             ];
         }
 
-        var savedUsers = await LocalStorage.GetAsync<List<AdminUserItem>>(UsersStorageKey);
-        if (savedUsers != null && savedUsers.Count > 0)
-        {
-            _users = savedUsers;
-        }
-        else
-        {
-            _users =
-            [
-                new AdminUserItem { Id = currentSession.UserId != Guid.Empty ? currentSession.UserId : Guid.NewGuid(), Username = currentSession.Username, Email = string.IsNullOrEmpty(currentSession.Email) ? "player@quizalu.local" : currentSession.Email, Role = currentSession.IsAdmin ? "admin" : "player", TotalScore = 120 },
-                new AdminUserItem { Username = "alisa_k", Email = "alisa@example.com", Role = "player", TotalScore = 340 },
-                new AdminUserItem { Username = "dmitry_m", Email = "dmitry@example.com", Role = "player", TotalScore = 215 },
-                new AdminUserItem { Username = "max_quiz", Email = "max@example.com", Role = "player", TotalScore = 95 }
-            ];
-        }
+        _users = await Api.GetUsersAsync();
     }
 
     private async Task AddCategoryAsync()
@@ -468,6 +476,23 @@
         }
     }
 
+    private async Task ToggleAdminRoleAsync(AdminUserItem user)
+    {
+        var makeAdmin = !user.IsAdmin;
+        var ok = await Api.SetUserAdminRoleAsync(user.Id, makeAdmin);
+        if (ok)
+        {
+            user.Roles = makeAdmin ? ["admin", "player"] : ["player"];
+            ShowNotice(makeAdmin
+                ? $"Пользователю {user.Username} выданы права администратора."
+                : $"У пользователя {user.Username} сняты права администратора.");
+        }
+        else
+        {
+            ShowNotice("Не удалось изменить роль пользователя.");
+        }
+    }
+
     private async Task ToggleBanAsync(AdminUserItem user)
     {
         if (!user.IsBanned)
@@ -483,7 +508,6 @@
             user.BanReason = null;
             ShowNotice($"Пользователь {user.Username} разблокирован.");
         }
-        await LocalStorage.SetAsync(UsersStorageKey, _users);
     }
 
     private void ShowNotice(string text)
