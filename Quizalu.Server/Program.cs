@@ -104,13 +104,16 @@ builder.Services.AddSignalR(options =>
 });
 builder.Services.AddHostedService<GameHintBackgroundService>();
 
-var frontendUrl = builder.Configuration["FrontendUrl"] ?? "http://localhost:5200";
+var frontendUrl = builder.Configuration["FrontendUrl"] ?? "http://localhost:5010";
+var allowedOrigins = new[] { frontendUrl, "http://localhost:5010", "http://26.64.152.250:5010" }
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins(frontendUrl)
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
