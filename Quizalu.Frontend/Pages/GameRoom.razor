@@ -262,7 +262,11 @@
                     @if (msg.Kind == ChatKind.CorrectGuess)
                     {
                         <div class="chat-pill-correct">
-                            @msg.Author угадал(а) слово!
+                            @msg.Author угадал(а) слово@(string.IsNullOrWhiteSpace(msg.Text) ? "!" : $": ")
+                            @if (!string.IsNullOrWhiteSpace(msg.Text))
+                            {
+                                <strong>@msg.Text</strong>
+                            }
                         </div>
                     }
                     else if (msg.Kind == ChatKind.System)
@@ -578,6 +582,10 @@
                 {
                     AddChat("", $"Время вышло. Ответ: {roundEnd.CorrectAnswer}", ChatKind.System);
                 }
+                else
+                {
+                    AddChat(string.IsNullOrWhiteSpace(winnerName) ? "Игрок" : winnerName, roundEnd.CorrectAnswer, ChatKind.CorrectGuess);
+                }
 
                 _ = ShowRoundSummaryAsync(
                     won: !roundEnd.TimedOut,
@@ -645,9 +653,6 @@
 
             _suppressNextAnswerBroadcastUntil = DateTime.UtcNow.AddSeconds(1.5);
             _roundWonFlash = true;
-
-            // Highlighted mint pill in chat (no spoiler!)
-            AddChat(winnerName, string.Empty, ChatKind.CorrectGuess);
 
             // Flash bright mint thought
             var wonText = !string.IsNullOrWhiteSpace(_lastSubmittedByMe) && string.Equals(winnerId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase)
