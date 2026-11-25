@@ -605,7 +605,8 @@
         try
         {
             var token = await Auth.GetTokenAsync();
-            var hubUrl = Configuration["HubUrl"] ?? "http://localhost:5000/hubs/game";
+            var baseUri = new Uri(Nav.BaseUri);
+            var hubUrl = $"{baseUri.Scheme}://{baseUri.Host}:5000/hubs/game";
 
             _hub = new HubConnectionBuilder()
                 .WithUrl(hubUrl, options =>

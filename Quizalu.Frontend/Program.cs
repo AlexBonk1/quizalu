@@ -8,7 +8,8 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-var apiUrl = builder.Configuration["ApiUrl"] ?? "http://localhost:5000/api/";
+var hostUri = new Uri(builder.HostEnvironment.BaseAddress);
+var apiUrl = $"{hostUri.Scheme}://{hostUri.Host}:5000/api/";
 
 builder.Services.AddScoped<IBrowserLocalStorage, LocalStorageService>();
 builder.Services.AddTransient<JwtAuthorizationMessageHandler>();
