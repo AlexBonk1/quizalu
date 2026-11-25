@@ -140,7 +140,8 @@ public class GameHintBackgroundService : BackgroundService
                 int globalRound = dict.TryGetValue("global_round_number", out var grStr) && int.TryParse(grStr, out var grVal) && grVal > 0
                     ? grVal + 1
                     : nextIndex + 1;
-                bool isFinite = !dict.TryGetValue("is_finite", out var finStr) || !bool.TryParse(finStr, out var finVal) || finVal;
+                bool isFinite = !dict.TryGetValue("is_finite", out var finStr)
+                    || (!string.Equals(finStr, "false", StringComparison.OrdinalIgnoreCase) && finStr != "0");
                 int chunkSize = dict.TryGetValue("question_chunk_size", out var csStr) && int.TryParse(csStr, out var csVal) && csVal > 0 ? csVal : 10;
                 int difficulty = dict.TryGetValue("difficulty", out var dStr) && int.TryParse(dStr, out var dVal) ? dVal : 0;
                 dict.TryGetValue("category_id", out var categoryIdStr);

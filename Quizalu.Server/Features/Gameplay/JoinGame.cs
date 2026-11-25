@@ -88,9 +88,10 @@ public class JoinGame
                 {
                     globalRoundNumber = gr;
                 }
-                else if (field.Name == "is_finite" && bool.TryParse(field.Value.ToString(), out var fin))
+                else if (field.Name == "is_finite")
                 {
-                    isFinite = fin;
+                    var finStr = field.Value.ToString();
+                    isFinite = !string.Equals(finStr, "false", StringComparison.OrdinalIgnoreCase) && finStr != "0";
                 }
                 else if (field.Name == "question_started_at" && field.Value.TryParse(out long sa))
                 {

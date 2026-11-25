@@ -122,11 +122,12 @@
                         <table class="qz-table">
                             <thead>
                                 <tr>
-                                    <th style="width: 15%;">Категория</th>
-                                    <th style="width: 37%;">Текст вопроса</th>
-                                    <th style="width: 18%;">Ответ</th>
-                                    <th style="width: 14%;">Статус / Рейтинг</th>
-                                    <th style="width: 16%; text-align: right;">Действия</th>
+                                    <th style="width: 14%;">Категория</th>
+                                    <th style="width: 32%;">Текст вопроса</th>
+                                    <th style="width: 17%;">Ответ</th>
+                                    <th style="width: 9%;">Сложн.</th>
+                                    <th style="width: 13%;">Статус / Рейтинг</th>
+                                    <th style="width: 15%; text-align: right;">Действия</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -154,6 +155,15 @@
                                                 <input class="qz-input table-input mono-input" @bind="q.Answer" placeholder="Ответ..." />
                                             </td>
                                             <td>
+                                                <input class="qz-input table-input mono-input"
+                                                       type="number"
+                                                       min="1"
+                                                       max="10"
+                                                       style="width: 68px; text-align: center;"
+                                                       @bind="q.Difficulty"
+                                                       title="Сложность от 1 до 10" />
+                                            </td>
+                                            <td>
                                                 <span class="qz-badge">@q.Status</span>
                                             </td>
                                             <td style="text-align: right; white-space: nowrap;">
@@ -170,6 +180,9 @@
                                             <td><span class="qz-badge">@q.CategoryName</span></td>
                                             <td class="q-text-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Text</td>
                                             <td class="q-answer-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Answer</td>
+                                            <td style="white-space: nowrap;">
+                                                <span class="qz-badge" style="font-family: var(--font-mono);">@q.Difficulty / 10</span>
+                                            </td>
                                             <td style="white-space: nowrap;">
                                                 <span class="qz-badge @(q.Status == "approved" ? "qz-badge-mint" : q.Status == "rejected" ? "qz-badge-danger" : "")">@q.Status</span>
                                                 <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); margin-left: 6px;">@(q.Rating >= 0 ? $"+{q.Rating}" : q.Rating.ToString())</span>
@@ -502,6 +515,7 @@
                 item.CategoryName = created.CategoryName;
                 item.Text = created.Text;
                 item.Answer = created.Answer;
+                item.Difficulty = created.Difficulty;
                 item.IsNew = false;
                 item.IsEditing = false;
 
@@ -526,6 +540,7 @@
                 item.CategoryName = updated.CategoryName;
                 item.Text = updated.Text;
                 item.Answer = updated.Answer;
+                item.Difficulty = updated.Difficulty;
                 item.IsEditing = false;
 
                 if (_selectedCategoryId.HasValue && _selectedCategoryId.Value != updated.CategoryId)

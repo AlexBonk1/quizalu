@@ -93,9 +93,10 @@ public class SubmitAnswer
                 {
                     difficulty = diff;
                 }
-                else if (field.Name == "is_finite" && bool.TryParse(field.Value.ToString(), out var fin))
+                else if (field.Name == "is_finite")
                 {
-                    isFinite = fin;
+                    var finStr = field.Value.ToString();
+                    isFinite = !string.Equals(finStr, "false", StringComparison.OrdinalIgnoreCase) && finStr != "0";
                 }
                 else if (field.Name == "question_id" && Guid.TryParse(field.Value.ToString(), out var qid))
                 {

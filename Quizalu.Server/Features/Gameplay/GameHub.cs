@@ -71,7 +71,8 @@ public class GameHub : Hub
         var dict = hash.ToDictionary(x => x.Name.ToString(), x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
 
         int timeLimit = dict.TryGetValue("question_time_limit", out var tl) && int.TryParse(tl, out var tlVal) && tlVal > 0 ? tlVal : 45;
-        bool isFinite = !dict.TryGetValue("is_finite", out var finStr) || !bool.TryParse(finStr, out var finVal) || finVal;
+        bool isFinite = !dict.TryGetValue("is_finite", out var finStr)
+            || (!string.Equals(finStr, "false", StringComparison.OrdinalIgnoreCase) && finStr != "0");
         int totalQ = isFinite
             ? (dict.TryGetValue("total_questions", out var tq) && int.TryParse(tq, out var tqVal) && tqVal > 0 ? tqVal : 10)
             : 0; // 0 = endless (∞)
