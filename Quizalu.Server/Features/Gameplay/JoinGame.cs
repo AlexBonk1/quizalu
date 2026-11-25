@@ -59,6 +59,8 @@ public class JoinGame
             string status = "Lobby";
             Guid questionId = Guid.Empty;
             int currentIndex = 0;
+            int globalRoundNumber = 0;
+            bool isFinite = true;
             long? startedAtMs = null;
             int timeLimitSeconds = 45;
             int hintSentCount = 0;
@@ -81,6 +83,14 @@ public class JoinGame
                 else if (field.Name == "current_question_index" && field.Value.TryParse(out int ci))
                 {
                     currentIndex = ci;
+                }
+                else if (field.Name == "global_round_number" && field.Value.TryParse(out int gr))
+                {
+                    globalRoundNumber = gr;
+                }
+                else if (field.Name == "is_finite" && bool.TryParse(field.Value.ToString(), out var fin))
+                {
+                    isFinite = fin;
                 }
                 else if (field.Name == "question_started_at" && field.Value.TryParse(out long sa))
                 {
@@ -133,10 +143,10 @@ public class JoinGame
                         ? Services.GameHintBackgroundService.BuildDeterministicHint(req.GameId, questionId, question.Answer, hintSentCount)
                         : null;
                     currentQuestionResponse = new QuestionDto(
-                        currentIndex + 1,
+                        globalRoundNumber > 0 ? globalRoundNumber : currentIndex + 1,
                         question.Text,
                         null,
-                        totalQuestions,
+                        isFinite ? totalQuestions : 0,
                         startedAtMs,
                         timeLimitSeconds,
                         currentHint,

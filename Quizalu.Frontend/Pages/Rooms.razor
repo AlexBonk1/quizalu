@@ -209,7 +209,19 @@
                     </div>
                     <div class="qz-field">
                         <label class="qz-label" for="room-rounds">Раундов</label>
-                        <input id="room-rounds" class="qz-input" type="number" min="3" max="50" @bind="_totalRounds" />
+                        @if (!_finiteQuestions)
+                        {
+                            <input id="room-rounds"
+                                   class="qz-input"
+                                   type="text"
+                                   value="∞"
+                                   disabled
+                                   style="text-align: center; font-size: 18px; font-weight: 700; opacity: 0.7; cursor: not-allowed;" />
+                        }
+                        else
+                        {
+                            <input id="room-rounds" class="qz-input" type="number" min="3" max="50" @bind="_totalRounds" />
+                        }
                     </div>
                 </div>
 
@@ -422,7 +434,7 @@
                     GameId = gameId.Value,
                     Code = _isPrivate ? _generatedCode : string.Empty,
                     RoundTimeSeconds = _roundTimeSeconds,
-                    TotalRounds = Math.Clamp(_totalRounds, 3, 50)
+                    TotalRounds = _finiteQuestions ? Math.Clamp(_totalRounds, 3, 50) : 0
                 });
 
                 _showCreateModal = false;

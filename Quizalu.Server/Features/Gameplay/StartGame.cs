@@ -136,6 +136,7 @@ public class StartGame
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", "InProgress"),
                 new HashEntry("current_question_index", 0),
+                new HashEntry("global_round_number", 1),
                 new HashEntry("question_id", questionsList[0].Id.ToString()),
                 new HashEntry("question_started_at", startedAtMs),
                 new HashEntry("hint_sent_count", 0),

@@ -137,12 +137,53 @@ public class GameHintBackgroundService : BackgroundService
                 var questionsKey = RedisKeys.Questions(gameId);
                 long totalQuestions = await redisDb.ListLengthAsync(questionsKey);
                 int nextIndex = currentIndex + 1;
+                int globalRound = dict.TryGetValue("global_round_number", out var grStr) && int.TryParse(grStr, out var grVal) && grVal > 0
+                    ? grVal + 1
+                    : nextIndex + 1;
+                bool isFinite = !dict.TryGetValue("is_finite", out var finStr) || !bool.TryParse(finStr, out var finVal) || finVal;
+                int chunkSize = dict.TryGetValue("question_chunk_size", out var csStr) && int.TryParse(csStr, out var csVal) && csVal > 0 ? csVal : 10;
+                int difficulty = dict.TryGetValue("difficulty", out var dStr) && int.TryParse(dStr, out var dVal) ? dVal : 0;
+                dict.TryGetValue("category_id", out var categoryIdStr);
+
+                if (nextIndex >= totalQuestions && !isFinite)
+                {
+                    // Endless mode: reload a fresh shuffled chunk from PostgreSQL
+                    var chunkSql = "SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE status = 'approved'";
+                    var dp = new DynamicParameters();
+                    if (Guid.TryParse(categoryIdStr, out var catId) && catId != Guid.Empty)
+                    {
+                        chunkSql += " AND category_id = @CategoryId";
+                        dp.Add("CategoryId", catId);
+                    }
+                    if (difficulty == 1) chunkSql += " AND difficulty BETWEEN 1 AND 3";
+                    else if (difficulty == 2) chunkSql += " AND difficulty BETWEEN 4 AND 7";
+                    else if (difficulty == 3) chunkSql += " AND difficulty BETWEEN 8 AND 10";
+
+                    var pool = (await connection.QueryAsync<Question>(chunkSql, dp)).ToList();
+                    if (pool.Count > 1)
+                    {
+                        pool = pool.Where(q => q.Id != questionId).ToList();
+                    }
+
+                    var nextChunk = pool.OrderBy(_ => Random.Shared.Next()).Take(Math.Max(1, chunkSize)).ToList();
+                    if (nextChunk.Any())
+                    {
+                        await redisDb.KeyDeleteAsync(questionsKey);
+                        foreach (var q in nextChunk)
+                        {
+                            await redisDb.ListRightPushAsync(questionsKey, q.Id.ToString());
+                        }
+                        nextIndex = 0;
+                        totalQuestions = nextChunk.Count;
+                    }
+                }
 
                 if (nextIndex >= totalQuestions)
                 {
                     await redisDb.HashSetAsync(settingsKey, [
                         new HashEntry("status", "Finished"),
                         new HashEntry("current_question_index", nextIndex),
+                        new HashEntry("global_round_number", globalRound),
                         new HashEntry("question_id", string.Empty)
                     ]);
                     await hubContext.Clients.Group(gameId.ToString()).SendAsync("GameEnded", ct);
@@ -158,6 +199,7 @@ public class GameHintBackgroundService : BackgroundService
                             var nextStartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 4000;
                             await redisDb.HashSetAsync(settingsKey, [
                                 new HashEntry("current_question_index", nextIndex),
+                                new HashEntry("global_round_number", globalRound),
                                 new HashEntry("question_id", nextQId.ToString()),
                                 new HashEntry("question_started_at", nextStartedAtMs),
                                 new HashEntry("hint_sent_count", 0)
@@ -165,10 +207,10 @@ public class GameHintBackgroundService : BackgroundService
 
                             await hubContext.Clients.Group(gameId.ToString()).SendAsync("QuestionReceived",
                                 new JoinGame.QuestionDto(
-                                    nextIndex + 1,
+                                    globalRound,
                                     nextQuestion.Text,
                                     null,
-                                    (int)totalQuestions,
+                                    isFinite ? (int)totalQuestions : 0,
                                     nextStartedAtMs,
                                     questionTimeLimit,
                                     null,

@@ -51,7 +51,12 @@ public class SubmitAnswer
             string status = "Lobby";
             string categoryIdStr = string.Empty;
             int currentIndex = 0;
-            int chunkSizeFetched = 1000;
+            int globalRoundNumber = 1;
+            int chunkSizeFetched = 10;
+            int hintSentCount = 0;
+            int timeLimitSeconds = 45;
+            int difficulty = 0;
+            bool isFinite = true;
             Guid questionId = Guid.Empty;
 
             foreach (var field in lobbyHash)
@@ -68,9 +73,29 @@ public class SubmitAnswer
                 {
                     currentIndex = ci;
                 }
-                else if (field.Name == "question_chunk_size" && field.Value.TryParse(out int cs))
+                else if (field.Name == "global_round_number" && field.Value.TryParse(out int gr) && gr > 0)
+                {
+                    globalRoundNumber = gr;
+                }
+                else if (field.Name == "question_chunk_size" && field.Value.TryParse(out int cs) && cs > 0)
                 {
                     chunkSizeFetched = cs;
+                }
+                else if (field.Name == "hint_sent_count" && field.Value.TryParse(out int hc))
+                {
+                    hintSentCount = hc;
+                }
+                else if (field.Name == "question_time_limit" && field.Value.TryParse(out int tl) && tl > 0)
+                {
+                    timeLimitSeconds = tl;
+                }
+                else if (field.Name == "difficulty" && field.Value.TryParse(out int diff))
+                {
+                    difficulty = diff;
+                }
+                else if (field.Name == "is_finite" && bool.TryParse(field.Value.ToString(), out var fin))
+                {
+                    isFinite = fin;
                 }
                 else if (field.Name == "question_id" && Guid.TryParse(field.Value.ToString(), out var qid))
                 {
@@ -114,7 +139,14 @@ public class SubmitAnswer
                 return new { IsCorrect = false, PointsAwarded = 0 };
             }
 
-            int pointsAwarded = question.Cost > 0 ? question.Cost : 5;
+            // Scoring: before 1st hint = +6, after 1st = +5, after 2nd = +3, after 3rd = +1
+            int pointsAwarded = hintSentCount switch
+            {
+                0 => 6,
+                1 => 5,
+                2 => 3,
+                _ => 1
+            };
             var scoresKey = RedisKeys.Scores(req.GameId);
             await redisDb.SortedSetIncrementAsync(scoresKey, userId.ToString(), pointsAwarded);
 
@@ -132,19 +164,53 @@ public class SubmitAnswer
                 TimedOut = false
             }, ct);
 
-            int timeLimitSeconds = 45;
-            foreach (var field in lobbyHash)
-            {
-                if (field.Name == "question_time_limit" && field.Value.TryParse(out int tl) && tl > 0)
-                    timeLimitSeconds = tl;
-            }
-
             currentIndex++;
+            globalRoundNumber++;
             long totalQuestions = await redisDb.ListLengthAsync(questionsKey);
 
             if (currentIndex >= totalQuestions)
             {
-                status = "Finished";
+                if (!isFinite)
+                {
+                    // Endless mode: load a fresh shuffled chunk from DB
+                    var chunkSql = "SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE status = 'approved'";
+                    var dp = new DynamicParameters();
+                    if (Guid.TryParse(categoryIdStr, out var catId) && catId != Guid.Empty)
+                    {
+                        chunkSql += " AND category_id = @CategoryId";
+                        dp.Add("CategoryId", catId);
+                    }
+                    if (difficulty == 1) chunkSql += " AND difficulty BETWEEN 1 AND 3";
+                    else if (difficulty == 2) chunkSql += " AND difficulty BETWEEN 4 AND 7";
+                    else if (difficulty == 3) chunkSql += " AND difficulty BETWEEN 8 AND 10";
+
+                    var pool = (await connection.QueryAsync<Question>(chunkSql, dp)).ToList();
+                    if (pool.Count > 1)
+                    {
+                        pool = pool.Where(q => q.Id != currentQuestionGuid).ToList();
+                    }
+
+                    var nextChunk = pool.OrderBy(_ => Random.Shared.Next()).Take(Math.Max(1, chunkSizeFetched)).ToList();
+                    if (nextChunk.Any())
+                    {
+                        await redisDb.KeyDeleteAsync(questionsKey);
+                        foreach (var q in nextChunk)
+                        {
+                            await redisDb.ListRightPushAsync(questionsKey, q.Id.ToString());
+                        }
+                        currentIndex = 0;
+                        totalQuestions = nextChunk.Count;
+                        status = "InProgress";
+                    }
+                    else
+                    {
+                        status = "Finished";
+                    }
+                }
+                else
+                {
+                    status = "Finished";
+                }
             }
 
             string nextQuestionIdStr = string.Empty;
@@ -165,6 +231,7 @@ public class SubmitAnswer
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", status),
                 new HashEntry("current_question_index", currentIndex),
+                new HashEntry("global_round_number", globalRoundNumber),
                 new HashEntry("question_id", nextQuestionIdStr),
                 new HashEntry("question_started_at", nextStartedAtMs),
                 new HashEntry("hint_sent_count", 0)
@@ -174,10 +241,10 @@ public class SubmitAnswer
             {
                 await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("QuestionReceived",
                     new JoinGame.QuestionDto(
-                        currentIndex + 1,
+                        globalRoundNumber,
                         nextQuestion.Text,
                         null,
-                        (int)totalQuestions,
+                        isFinite ? (int)totalQuestions : 0,
                         nextStartedAtMs,
                         timeLimitSeconds,
                         null,

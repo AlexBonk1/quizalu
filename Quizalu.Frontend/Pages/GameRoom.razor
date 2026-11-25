@@ -23,7 +23,7 @@
                 @if (_phase is GamePhase.Playing or GamePhase.RoundSummary)
                 {
                     <span class="meta-sep">·</span>
-                    <span class="meta-round">Раунд @_currentRound / @_totalRounds</span>
+                    <span class="meta-round">Раунд @_currentRound / @(_totalRounds <= 0 ? "∞" : _totalRounds.ToString())</span>
                 }
                 else
                 {
@@ -249,7 +249,8 @@
                     @if (!string.IsNullOrWhiteSpace(_roundWinnerName))
                     {
                         <div class="summary-winner">
-                            <strong>@_roundWinnerName</strong> получил(а) +@_roundPointsAwarded очков
+                            <strong>@_roundWinnerName</strong> получил(а)
+                            <span class="qz-badge qz-badge-mint" style="margin-left: 4px; font-family: var(--font-mono);">+@_roundPointsAwarded</span>
                         </div>
                     }
 
@@ -258,9 +259,16 @@
                         <div class="summary-table">
                             @foreach (var p in _players.OrderByDescending(x => x.Score).Take(5))
                             {
-                                <div class="summary-row">
+                                var isRoundWinner = _roundSummaryWon && !string.IsNullOrEmpty(_roundWinnerId) && string.Equals(p.Id, _roundWinnerId, StringComparison.OrdinalIgnoreCase);
+                                <div class="summary-row @(isRoundWinner ? "winner-row" : "")">
                                     <span>@p.Name</span>
-                                    <span class="summary-row-score">@p.Score</span>
+                                    <span style="display: inline-flex; align-items: center; gap: 8px;">
+                                        @if (isRoundWinner && _roundPointsAwarded > 0)
+                                        {
+                                            <span class="qz-badge qz-badge-mint" style="font-family: var(--font-mono); font-size: 12px;">+@_roundPointsAwarded</span>
+                                        }
+                                        <span class="summary-row-score">@p.Score</span>
+                                    </span>
                                 </div>
                             }
                         </div>
@@ -479,6 +487,7 @@
     private bool _roundSummaryWon;
     private string _roundCorrectAnswer = string.Empty;
     private string _roundWinnerName = string.Empty;
+    private string _roundWinnerId = string.Empty;
     private int _roundPointsAwarded;
     private QuestionDto? _pendingNextQuestion;
     private DateTime _suppressNextAnswerBroadcastUntil = DateTime.MinValue;
@@ -539,7 +548,7 @@
         {
             _privateCode = meta.Code;
             if (meta.RoundTimeSeconds > 0) _roundTimeSeconds = meta.RoundTimeSeconds;
-            if (meta.TotalRounds > 0) _totalRounds = meta.TotalRounds;
+            _totalRounds = meta.TotalRounds;
         }
 
         if (details != null)
@@ -851,6 +860,7 @@
 
                 _ = ShowRoundSummaryAsync(
                     won: !roundEnd.TimedOut,
+                    winnerId: roundEnd.WinnerUserId?.ToString() ?? string.Empty,
                     winnerName: winnerName,
                     pointsAwarded: roundEnd.PointsAwarded,
                     revealedAnswer: roundEnd.CorrectAnswer
@@ -971,10 +981,7 @@
             _currentRound++;
         }
 
-        if (question.TotalQuestions > 0)
-        {
-            _totalRounds = question.TotalQuestions;
-        }
+        _totalRounds = question.TotalQuestions;
 
         if (question.TimeLimitSeconds > 0)
         {
@@ -1047,7 +1054,7 @@
         _tickTimer = null;
     }
 
-    private async Task ShowRoundSummaryAsync(bool won, string winnerName, int pointsAwarded, string revealedAnswer)
+    private async Task ShowRoundSummaryAsync(bool won, string winnerId, string winnerName, int pointsAwarded, string revealedAnswer)
     {
         StopRoundTimer();
         _summaryCts?.Cancel();
@@ -1055,6 +1062,7 @@
         var ct = _summaryCts.Token;
 
         _roundSummaryWon = won;
+        _roundWinnerId = winnerId;
         _roundWinnerName = winnerName;
         _roundPointsAwarded = pointsAwarded;
         _roundCorrectAnswer = revealedAnswer;
