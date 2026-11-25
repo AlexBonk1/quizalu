@@ -263,8 +263,21 @@ public class GameHub : Hub
         var handler = _serviceProvider.GetRequiredService<StartGame.Handler>();
         var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
         var userId = GetUserId();
+
+        var redisDbCheck = redis.GetDatabase();
+        var scoreMembers = await redisDbCheck.SortedSetRangeByRankAsync(RedisKeys.Scores(gameId));
+        var readyMap = ReadyPlayers.GetOrAdd(gameId, _ => new ConcurrentDictionary<Guid, byte>());
+        foreach (var member in scoreMembers)
+        {
+            if (Guid.TryParse(member.ToString(), out var pid) && !readyMap.ContainsKey(pid))
+            {
+                throw new HubException("Нельзя начать игру, пока все игроки не нажмут «Готов».");
+            }
+        }
+
         var resp = await handler.HandleAsync(new StartGame.Request(gameId), userId, Context.ConnectionAborted);
         resp.ThrowIfError();
+        ReadyPlayers.TryRemove(gameId, out _);
 
         var redisDb = redis.GetDatabase();
         var hash = await redisDb.HashGetAllAsync(RedisKeys.LobbySettings(gameId));
