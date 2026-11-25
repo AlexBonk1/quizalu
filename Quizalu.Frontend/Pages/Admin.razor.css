@@ -230,3 +230,66 @@
 .mono-input {
     font-family: var(--font-mono);
 }
+
+.page-size-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.page-size-select {
+    width: auto;
+    padding: 5px 10px;
+    font-size: 13px;
+}
+
+.rating-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    padding: 2px 7px;
+    margin-left: 6px;
+    border-radius: var(--radius-pill);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.rating-pill.pos {
+    background: var(--accent-soft);
+    color: #24805E;
+}
+
+.rating-pill.neg {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.rating-pill.zero {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+}
+
+.pagination-bar {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.pagination-info {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.pagination-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}

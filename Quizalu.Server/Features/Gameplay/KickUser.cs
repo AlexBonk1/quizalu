@@ -59,6 +59,11 @@ public class KickUser
                 return Error.Forbidden(description: "Only the owner can kick users.");
             }
 
+            if (req.TargetUserId == userId)
+            {
+                return Error.Validation(description: "You cannot kick yourself.");
+            }
+
             var scoresKey = RedisKeys.Scores(req.GameId);
             bool isMember = await redisDb.SortedSetRankAsync(scoresKey, req.TargetUserId.ToString()).ContinueWith(t => t.Result.HasValue, ct);
 

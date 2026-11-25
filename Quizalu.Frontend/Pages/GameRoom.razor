@@ -17,8 +17,8 @@
         <!-- Very subtle top bar -->
         <header class="game-meta-bar">
             <div class="game-meta-left">
-                <button class="meta-back-btn" @onclick="LeaveRoomAsync" title="Вернуться к комнатам">
-                    ← комнаты
+                <button class="meta-back-btn" @onclick="RequestLeaveRoom" title="Выйти из комнаты">
+                    ← Выйти
                 </button>
                 @if (_phase is GamePhase.Playing or GamePhase.RoundSummary)
                 {
@@ -352,18 +352,67 @@
             </div>
         </div>
 
-        <form class="chat-input-bar" @onsubmit="SendAnswerAsync" @onsubmit:preventDefault>
-            <input id="answer-input"
-                   class="chat-input"
-                   type="text"
-                   placeholder="@(_phase == GamePhase.Playing ? "Введите ответ..." : "Напишите в чат...")"
-                   @bind="_answerInput"
-                   @bind:event="oninput"
-                   autocomplete="off"
-                   autofocus />
-        </form>
+        <div class="chat-input-wrap">
+            @if (_isOwner && _slashSuggestions.Count > 0)
+            {
+                <div class="slash-popup" role="listbox">
+                    @for (int i = 0; i < _slashSuggestions.Count; i++)
+                    {
+                        var idx = i;
+                        var item = _slashSuggestions[idx];
+                        <button type="button"
+                                class="slash-item @(idx == _slashSelectedIndex ? "active" : "")"
+                                @onmousedown:preventDefault="true"
+                                @onclick="@(() => ApplySlashSuggestion(item))">
+                            <span class="slash-item-cmd">@item.Label</span>
+                            <span class="slash-item-desc">@item.Description</span>
+                        </button>
+                    }
+                    <div class="slash-hint">Tab — выбрать · ↑↓ — навигация</div>
+                </div>
+            }
+
+            <form class="chat-input-bar" @onsubmit="SendAnswerAsync" @onsubmit:preventDefault>
+                <input id="answer-input"
+                       class="chat-input"
+                       type="text"
+                       placeholder="@(_phase == GamePhase.Playing ? (_isOwner ? "Введите ответ или /команду..." : "Введите ответ...") : (_isOwner ? "Чат или /команда..." : "Напишите в чат..."))"
+                       value="@_answerInput"
+                       @oninput="OnChatInputChanged"
+                       @onkeydown="OnChatKeyDown"
+                       @onkeydown:preventDefault="@_preventTabDefault"
+                       autocomplete="off"
+                       autofocus />
+            </form>
+        </div>
     </aside>
 </div>
+
+@if (_showLeaveModal)
+{
+    <div class="qz-modal-backdrop" @onclick="@(() => _showLeaveModal = false)">
+        <div class="qz-modal" style="max-width: 420px;" @onclick:stopPropagation="true">
+            <div class="qz-modal-header">
+                <h2 class="qz-modal-title">Выйти из комнаты?</h2>
+                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => _showLeaveModal = false)">✕</button>
+            </div>
+
+            <p style="margin: 0 0 20px; font-size: 14px; color: var(--text-secondary); line-height: 1.55;">
+                Если вы выйдете из комнаты, ваши очки в текущей игре будут сброшены, а место освободится.
+                Если вы вернётесь позже, придётся набирать очки с самого начала.
+            </p>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _showLeaveModal = false)">
+                    Остаться
+                </button>
+                <button type="button" class="qz-btn qz-btn-danger-soft" @onclick="ConfirmLeaveRoomAsync">
+                    Выйти из комнаты
+                </button>
+            </div>
+        </div>
+    </div>
+}
 
 @if (_showSettingsModal)
 {
@@ -471,10 +520,17 @@
 
     // Settings modal (owner in lobby)
     private bool _showSettingsModal;
+    private bool _showLeaveModal;
     private string _editTitle = string.Empty;
     private Guid _editCategoryId = Guid.Empty;
     private int _editRoundTime = 45;
     private int _editDifficulty = 0;
+
+    // Slash commands autocomplete (owner only)
+    private record SlashSuggestion(string Label, string Description, string InsertText, bool KeepPopupOpen);
+    private List<SlashSuggestion> _slashSuggestions = new();
+    private int _slashSelectedIndex;
+    private bool _preventTabDefault;
 
     // Game state
     private GamePhase _phase = GamePhase.Lobby;
@@ -716,11 +772,24 @@
             });
         });
 
-        _hub.On<string>("UserLeft", async (_) =>
+        _hub.On<JsonElement>("UserLeft", async (payload) =>
         {
             await InvokeAsync(() =>
             {
-                AddChat("", "Игрок покинул комнату", ChatKind.System);
+                string uid = string.Empty;
+                string uname = "Игрок";
+                if (payload.ValueKind == JsonValueKind.Object)
+                {
+                    if (payload.TryGetProperty("userId", out var u)) uid = u.ToString();
+                    if (payload.TryGetProperty("username", out var n) && !string.IsNullOrWhiteSpace(n.GetString())) uname = n.GetString()!;
+                }
+
+                if (!string.IsNullOrEmpty(uid))
+                {
+                    _players.RemoveAll(p => string.Equals(p.Id, uid, StringComparison.OrdinalIgnoreCase));
+                }
+
+                AddChat("", $"{uname} покинул(а) комнату", ChatKind.System);
                 StateHasChanged();
             });
         });
@@ -1215,12 +1284,193 @@
         }
     }
 
+    private void OnChatInputChanged(ChangeEventArgs e)
+    {
+        _answerInput = e.Value?.ToString() ?? string.Empty;
+        RefreshSlashSuggestions();
+    }
+
+    private void RefreshSlashSuggestions()
+    {
+        _slashSuggestions.Clear();
+        _slashSelectedIndex = 0;
+
+        if (!_isOwner || !_answerInput.StartsWith("/"))
+        {
+            _preventTabDefault = false;
+            return;
+        }
+
+        var raw = _answerInput;
+
+        // If typing "/kick ..." -> suggest players (excluding self!)
+        if (raw.StartsWith("/kick ", StringComparison.OrdinalIgnoreCase))
+        {
+            var filter = raw[6..].Trim();
+            foreach (var p in _players)
+            {
+                if (string.Equals(p.Id, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase))
+                    continue; // Cannot kick self
+
+                if (string.IsNullOrEmpty(filter) || p.Name.StartsWith(filter, StringComparison.OrdinalIgnoreCase) || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                {
+                    _slashSuggestions.Add(new SlashSuggestion(p.Name, "Выгнать игрока", $"/kick {p.Name}", false));
+                }
+            }
+        }
+        else
+        {
+            var cmdFilter = raw.Trim();
+            var allCmds = new List<SlashSuggestion>
+            {
+                new("/next", "Следующий вопрос", "/next", false),
+                new("/stop", "Закончить игру", "/stop", false),
+                new("/kick", "Выгнать игрока из комнаты", "/kick ", true)
+            };
+
+            foreach (var cmd in allCmds)
+            {
+                if (cmd.Label.StartsWith(cmdFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    _slashSuggestions.Add(cmd);
+                }
+            }
+        }
+
+        _preventTabDefault = _slashSuggestions.Count > 0;
+    }
+
+    private void OnChatKeyDown(KeyboardEventArgs e)
+    {
+        if (!_isOwner || _slashSuggestions.Count == 0)
+        {
+            _preventTabDefault = false;
+            return;
+        }
+
+        if (e.Key == "Tab")
+        {
+            _preventTabDefault = true;
+            var chosen = _slashSuggestions[Math.Clamp(_slashSelectedIndex, 0, _slashSuggestions.Count - 1)];
+            ApplySlashSuggestion(chosen);
+        }
+        else if (e.Key == "ArrowDown")
+        {
+            _slashSelectedIndex = (_slashSelectedIndex + 1) % _slashSuggestions.Count;
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            _slashSelectedIndex = (_slashSelectedIndex - 1 + _slashSuggestions.Count) % _slashSuggestions.Count;
+        }
+        else if (e.Key == "Escape")
+        {
+            _slashSuggestions.Clear();
+            _preventTabDefault = false;
+        }
+    }
+
+    private void ApplySlashSuggestion(SlashSuggestion suggestion)
+    {
+        _answerInput = suggestion.InsertText;
+        if (suggestion.KeepPopupOpen)
+        {
+            RefreshSlashSuggestions();
+        }
+        else
+        {
+            _slashSuggestions.Clear();
+            _preventTabDefault = false;
+        }
+        _ = FocusInputAsync();
+    }
+
+    private async Task<bool> TryExecuteSlashCommandAsync(string text)
+    {
+        if (!text.StartsWith("/")) return false;
+
+        if (!_isOwner)
+        {
+            AddChat("", "Команды доступны только владельцу комнаты.", ChatKind.System);
+            return true;
+        }
+
+        if (_hub is null || !_isConnected)
+        {
+            AddChat("", "Нет подключения к серверу.", ChatKind.System);
+            return true;
+        }
+
+        var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        var cmd = parts[0].ToLowerInvariant();
+
+        try
+        {
+            if (cmd == "/next")
+            {
+                await _hub.InvokeAsync("SkipQuestion", GameId);
+                return true;
+            }
+            if (cmd == "/stop")
+            {
+                await _hub.InvokeAsync("EndGame", GameId);
+                return true;
+            }
+            if (cmd == "/kick")
+            {
+                if (parts.Length < 2 || string.IsNullOrWhiteSpace(parts[1]))
+                {
+                    AddChat("", "Использование: /kick <никнейм>", ChatKind.System);
+                    return true;
+                }
+
+                var targetName = parts[1].Trim();
+                var target = _players.FirstOrDefault(p =>
+                    string.Equals(p.Name, targetName, StringComparison.OrdinalIgnoreCase));
+
+                if (target == null)
+                {
+                    AddChat("", $"Игрок «{targetName}» не найден в комнате.", ChatKind.System);
+                    return true;
+                }
+
+                if (string.Equals(target.Id, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    AddChat("", "Нельзя кикнуть самого себя.", ChatKind.System);
+                    return true;
+                }
+
+                if (Guid.TryParse(target.Id, out var targetUid))
+                {
+                    await _hub.InvokeAsync("KickUser", GameId, targetUid);
+                }
+                return true;
+            }
+
+            AddChat("", $"Неизвестная команда: {cmd}. Доступны: /next, /stop, /kick", ChatKind.System);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AddChat("", $"Ошибка команды: {ex.Message}", ChatKind.System);
+            return true;
+        }
+    }
+
     private async Task SendAnswerAsync()
     {
         var text = _answerInput.Trim();
         if (string.IsNullOrWhiteSpace(text)) return;
 
         _answerInput = string.Empty;
+        _slashSuggestions.Clear();
+        _preventTabDefault = false;
+
+        if (await TryExecuteSlashCommandAsync(text))
+        {
+            await FocusInputAsync();
+            return;
+        }
+
         _lastSubmittedByMe = text;
 
         if (_hub is not null && _isConnected)
@@ -1278,6 +1528,22 @@
                 _connectionError = $"Не удалось перезапустить комнату: {ex.Message}";
             }
         }
+    }
+
+    private void RequestLeaveRoom()
+    {
+        if (_phase == GamePhase.Finished)
+        {
+            _ = LeaveRoomAsync();
+            return;
+        }
+        _showLeaveModal = true;
+    }
+
+    private async Task ConfirmLeaveRoomAsync()
+    {
+        _showLeaveModal = false;
+        await LeaveRoomAsync();
     }
 
     private async Task LeaveRoomAsync()

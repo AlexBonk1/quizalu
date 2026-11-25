@@ -95,6 +95,15 @@
                         <p class="admin-section-sub">Все изменения сохраняются напрямую в базу данных</p>
                     </div>
                     <div class="admin-actions-row">
+                        <div class="page-size-box">
+                            <span style="font-size: 12px; color: var(--text-secondary);">На странице:</span>
+                            <select class="qz-select page-size-select" @onchange="OnPageSizeChanged">
+                                @foreach (var sz in _pageSizeOptions)
+                                {
+                                    <option value="@sz" selected="@(_pageSize == sz)">@sz</option>
+                                }
+                            </select>
+                        </div>
                         <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="OpenImportModal">
                             Импорт из CSV/JSON
                         </button>
@@ -131,7 +140,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach (var q in _questions)
+                                @foreach (var q in PagedQuestions)
                                 {
                                     <tr>
                                         @if (q.IsEditing)
@@ -185,7 +194,9 @@
                                             </td>
                                             <td style="white-space: nowrap;">
                                                 <span class="qz-badge @(q.Status == "approved" ? "qz-badge-mint" : q.Status == "rejected" ? "qz-badge-danger" : "")">@q.Status</span>
-                                                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); margin-left: 6px;">@(q.Rating >= 0 ? $"+{q.Rating}" : q.Rating.ToString())</span>
+                                                <span class="rating-pill @(q.Rating > 0 ? "pos" : q.Rating < 0 ? "neg" : "zero")">
+                                                    @(q.Rating > 0 ? $"+{q.Rating}" : q.Rating.ToString())
+                                                </span>
                                             </td>
                                             <td style="text-align: right; white-space: nowrap;">
                                                 @if (q.Status != "approved")
@@ -209,6 +220,44 @@
                             </tbody>
                         </table>
                     </div>
+
+                    @if (_questions.Count > 0)
+                    {
+                        <div class="pagination-bar">
+                            <span class="pagination-info">
+                                Показано @PageStartIndex–@PageEndIndex из @_questions.Count
+                            </span>
+                            <div class="pagination-controls">
+                                <button class="qz-btn qz-btn-secondary qz-btn-sm"
+                                        disabled="@(_currentPage <= 1)"
+                                        @onclick="@(() => GoToPage(_currentPage - 1))">
+                                    ← Назад
+                                </button>
+
+                                @for (int p = 1; p <= TotalPages; p++)
+                                {
+                                    var pageNum = p;
+                                    @if (TotalPages <= 7 || pageNum == 1 || pageNum == TotalPages || Math.Abs(pageNum - _currentPage) <= 1)
+                                    {
+                                        <button class="qz-btn @(pageNum == _currentPage ? "qz-btn-primary" : "qz-btn-ghost") qz-btn-sm"
+                                                @onclick="@(() => GoToPage(pageNum))">
+                                            @pageNum
+                                        </button>
+                                    }
+                                    else if (pageNum == _currentPage - 2 || pageNum == _currentPage + 2)
+                                    {
+                                        <span style="color: var(--text-muted); padding: 0 4px;">…</span>
+                                    }
+                                }
+
+                                <button class="qz-btn qz-btn-secondary qz-btn-sm"
+                                        disabled="@(_currentPage >= TotalPages)"
+                                        @onclick="@(() => GoToPage(_currentPage + 1))">
+                                    Вперёд →
+                                </button>
+                            </div>
+                        </div>
+                    }
                 }
             </section>
         }
@@ -353,6 +402,29 @@
     private List<AdminQuestionItem> _questions = new();
     private List<AdminUserItem> _users = new();
 
+    // Pagination
+    private readonly int[] _pageSizeOptions = [10, 25, 50, 100];
+    private int _pageSize = 10;
+    private int _currentPage = 1;
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_questions.Count / (double)_pageSize));
+    private int PageStartIndex => _questions.Count == 0 ? 0 : (_currentPage - 1) * _pageSize + 1;
+    private int PageEndIndex => Math.Min(_questions.Count, _currentPage * _pageSize);
+    private IEnumerable<AdminQuestionItem> PagedQuestions => _questions.Skip((_currentPage - 1) * _pageSize).Take(_pageSize);
+
+    private void GoToPage(int page)
+    {
+        _currentPage = Math.Clamp(page, 1, TotalPages);
+    }
+
+    private void OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var sz) && sz > 0)
+        {
+            _pageSize = sz;
+            _currentPage = 1;
+        }
+    }
+
     private bool _showImportModal;
     private Guid _importTargetCategoryId;
     private string _importRawText = string.Empty;
@@ -411,6 +483,7 @@
     private async Task SelectCategoryAsync(Guid? categoryId)
     {
         _selectedCategoryId = categoryId;
+        _currentPage = 1;
         await LoadQuestionsAsync();
     }
 
@@ -467,6 +540,7 @@
 
     private void AddInlineQuestion()
     {
+        _currentPage = 1;
         // If "Все вопросы" is selected, leave CategoryId empty so admin explicitly picks a category in the dropdown
         var preselectedCatId = _selectedCategoryId ?? Guid.Empty;
         var catName = _categories.FirstOrDefault(c => c.Id == preselectedCatId)?.Name ?? string.Empty;

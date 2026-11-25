@@ -54,10 +54,149 @@ public class GameHub : Hub
 
     public async Task LeaveGame(Guid gameId)
     {
+        var userId = GetUserId();
+        var username = GetUsername();
         ConnectionRooms.TryRemove(Context.ConnectionId, out _);
+
+        // Explicit leave: remove player's score and free up their slot in the room
+        var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
+        var redisDb = redis.GetDatabase();
+        var scoresKey = RedisKeys.Scores(gameId);
+        var settingsKey = RedisKeys.LobbySettings(gameId);
+
+        if (await redisDb.SortedSetRemoveAsync(scoresKey, userId.ToString()))
+        {
+            var newCount = await redisDb.HashDecrementAsync(settingsKey, "current_players", 1);
+            if (newCount < 0)
+            {
+                await redisDb.HashSetAsync(settingsKey, [new StackExchange.Redis.HashEntry("current_players", 0)]);
+            }
+        }
+
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, gameId.ToString(), Context.ConnectionAborted);
-        await Clients.Group(gameId.ToString()).SendAsync("UserLeft", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
+        await Clients.Group(gameId.ToString()).SendAsync("UserLeft", new { UserId = userId, Username = username }, cancellationToken: Context.ConnectionAborted);
         await CleanupRoomIfFinishedAndEmptyAsync(gameId);
+    }
+
+    public async Task SkipQuestion(Guid gameId)
+    {
+        var userId = GetUserId();
+        var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
+        var db = _serviceProvider.GetRequiredService<Quizalu.Server.Abstractions.IDbConnectionService>();
+        var redisDb = redis.GetDatabase();
+        var settingsKey = RedisKeys.LobbySettings(gameId);
+
+        var hashEntries = await redisDb.HashGetAllAsync(settingsKey);
+        if (hashEntries.Length == 0)
+            throw new HubException("Комната не найдена.");
+
+        var dict = hashEntries.ToDictionary(x => x.Name.ToString(), x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+
+        if (!dict.TryGetValue("owner_id", out var ownerStr) || !Guid.TryParse(ownerStr, out var ownerId) || ownerId != userId)
+            throw new HubException("Только владелец комнаты может пропустить вопрос.");
+
+        if (!dict.TryGetValue("status", out var status) || !string.Equals(status, "InProgress", StringComparison.OrdinalIgnoreCase))
+            throw new HubException("Игра сейчас не идёт.");
+
+        dict.TryGetValue("question_id", out var qIdStr);
+        int currentIndex = dict.TryGetValue("current_question_index", out var ciStr) && int.TryParse(ciStr, out var ciVal) ? ciVal : 0;
+        int questionTimeLimit = dict.TryGetValue("question_time_limit", out var tlStr) && int.TryParse(tlStr, out var tlVal) && tlVal > 0 ? tlVal : 45;
+        int globalRound = dict.TryGetValue("global_round_number", out var grStr) && int.TryParse(grStr, out var grVal) && grVal > 0 ? grVal + 1 : currentIndex + 2;
+        bool isFinite = !dict.TryGetValue("is_finite", out var finStr) || (!string.Equals(finStr, "false", StringComparison.OrdinalIgnoreCase) && finStr != "0");
+        int chunkSize = dict.TryGetValue("question_chunk_size", out var csStr) && int.TryParse(csStr, out var csVal) && csVal > 0 ? csVal : 10;
+        int difficulty = dict.TryGetValue("difficulty", out var dStr) && int.TryParse(dStr, out var dVal) ? dVal : 0;
+        dict.TryGetValue("category_id", out var categoryIdStr);
+
+        using var connection = await db.CreateConnectionAsync();
+        const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE id = @Id";
+        string correctAnswer = string.Empty;
+        Guid currentQId = Guid.Empty;
+        if (Guid.TryParse(qIdStr, out currentQId))
+        {
+            var curQ = await Dapper.SqlMapper.QueryFirstOrDefaultAsync<Quizalu.Server.Domain.Question>(connection, sql, new { Id = currentQId });
+            correctAnswer = curQ?.Answer ?? string.Empty;
+        }
+
+        await Clients.Group(gameId.ToString()).SendAsync("RoundEnded", new
+        {
+            CorrectAnswer = correctAnswer,
+            WinnerUserId = (Guid?)null,
+            PointsAwarded = 0,
+            TimedOut = true
+        }, cancellationToken: Context.ConnectionAborted);
+
+        var questionsKey = RedisKeys.Questions(gameId);
+        long totalQuestions = await redisDb.ListLengthAsync(questionsKey);
+        int nextIndex = currentIndex + 1;
+
+        if (nextIndex >= totalQuestions && !isFinite)
+        {
+            var chunkSql = "SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE status = 'approved'";
+            var dp = new Dapper.DynamicParameters();
+            if (Guid.TryParse(categoryIdStr, out var catId) && catId != Guid.Empty)
+            {
+                chunkSql += " AND category_id = @CategoryId";
+                dp.Add("CategoryId", catId);
+            }
+            if (difficulty == 1) chunkSql += " AND difficulty BETWEEN 1 AND 3";
+            else if (difficulty == 2) chunkSql += " AND difficulty BETWEEN 4 AND 7";
+            else if (difficulty == 3) chunkSql += " AND difficulty BETWEEN 8 AND 10";
+
+            var pool = (await Dapper.SqlMapper.QueryAsync<Quizalu.Server.Domain.Question>(connection, chunkSql, dp)).ToList();
+            if (pool.Count > 1 && currentQId != Guid.Empty)
+                pool = pool.Where(q => q.Id != currentQId).ToList();
+
+            var nextChunk = pool.OrderBy(_ => Random.Shared.Next()).Take(Math.Max(1, chunkSize)).ToList();
+            if (nextChunk.Any())
+            {
+                await redisDb.KeyDeleteAsync(questionsKey);
+                foreach (var q in nextChunk)
+                    await redisDb.ListRightPushAsync(questionsKey, q.Id.ToString());
+                nextIndex = 0;
+                totalQuestions = nextChunk.Count;
+            }
+        }
+
+        if (nextIndex >= totalQuestions)
+        {
+            await redisDb.HashSetAsync(settingsKey, [
+                new StackExchange.Redis.HashEntry("status", "Finished"),
+                new StackExchange.Redis.HashEntry("current_question_index", nextIndex),
+                new StackExchange.Redis.HashEntry("global_round_number", globalRound),
+                new StackExchange.Redis.HashEntry("question_id", string.Empty)
+            ]);
+            await Clients.Group(gameId.ToString()).SendAsync("GameEnded", cancellationToken: Context.ConnectionAborted);
+        }
+        else
+        {
+            var nextQVal = await redisDb.ListGetByIndexAsync(questionsKey, nextIndex);
+            if (nextQVal.HasValue && Guid.TryParse(nextQVal.ToString(), out var nextQId))
+            {
+                var nextQuestion = await Dapper.SqlMapper.QueryFirstOrDefaultAsync<Quizalu.Server.Domain.Question>(connection, sql, new { Id = nextQId });
+                if (nextQuestion != null)
+                {
+                    var nextStartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 4000;
+                    await redisDb.HashSetAsync(settingsKey, [
+                        new StackExchange.Redis.HashEntry("current_question_index", nextIndex),
+                        new StackExchange.Redis.HashEntry("global_round_number", globalRound),
+                        new StackExchange.Redis.HashEntry("question_id", nextQId.ToString()),
+                        new StackExchange.Redis.HashEntry("question_started_at", nextStartedAtMs),
+                        new StackExchange.Redis.HashEntry("hint_sent_count", 0)
+                    ]);
+
+                    await Clients.Group(gameId.ToString()).SendAsync("QuestionReceived",
+                        new JoinGame.QuestionDto(
+                            globalRound,
+                            nextQuestion.Text,
+                            null,
+                            isFinite ? (int)totalQuestions : 0,
+                            nextStartedAtMs,
+                            questionTimeLimit,
+                            null,
+                            nextQuestion.Id), cancellationToken: Context.ConnectionAborted);
+                }
+            }
+        }
     }
 
     public async Task RestartLobby(Guid gameId)
@@ -174,6 +313,13 @@ public class GameHub : Hub
         var userId = GetUserId();
         var result = await handler.HandleAsync(new KickUser.Request(gameId, targetUserId), userId, Context.ConnectionAborted);
         result.ThrowIfError();
+
+        // Remove kicked user's active connections from room tracking
+        foreach (var kv in ConnectionRooms.Where(kv => kv.Value.GameId == gameId && kv.Value.UserId == targetUserId).ToList())
+        {
+            ConnectionRooms.TryRemove(kv.Key, out _);
+        }
+
         await Clients.Group(gameId.ToString()).SendAsync("UserKicked", targetUserId, cancellationToken: Context.ConnectionAborted);
     }
 
