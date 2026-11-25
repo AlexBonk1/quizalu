@@ -76,12 +76,13 @@ public class EndGame
             using var connection = await _db.CreateConnectionAsync();
             using var transaction = connection.BeginTransaction();
 
+            var matchId = Guid.NewGuid();
             try
             {
                 const string insertMatchSql = @"INSERT INTO matches (id, played_at, players_count, winner_id) VALUES (@Id, CURRENT_TIMESTAMP, @PlayersCount, @WinnerId)";
                 await connection.ExecuteAsync(insertMatchSql, new
                 {
-                    Id = req.GameId,
+                    Id = matchId,
                     PlayersCount = players.Count,
                     WinnerId = winnerId
                 }, transaction);
@@ -92,7 +93,7 @@ public class EndGame
                 {
                     await connection.ExecuteAsync(insertResultSql, new
                     {
-                        MatchId = req.GameId,
+                        MatchId = matchId,
                         UserId = player.UserId,
                         Score = player.Score,
                         Rank = rank++

@@ -12,6 +12,7 @@ public class GameHub : Hub
 {
     private readonly IServiceProvider _serviceProvider;
     private static readonly ConcurrentDictionary<string, (Guid GameId, Guid UserId)> ConnectionRooms = new();
+    private static readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, byte>> ReadyPlayers = new();
 
     public GameHub(IServiceProvider serviceProvider)
     {
@@ -49,6 +50,11 @@ public class GameHub : Hub
         await Clients.Group(gameId.ToString()).SendAsync("UserJoined", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("PlayerReconnected", userId, cancellationToken: Context.ConnectionAborted);
 
+        if (ReadyPlayers.TryGetValue(gameId, out var readySet))
+        {
+            await Clients.Caller.SendAsync("ReadyStateSync", readySet.Keys.ToArray(), cancellationToken: Context.ConnectionAborted);
+        }
+
         return result.Value;
     }
 
@@ -57,6 +63,9 @@ public class GameHub : Hub
         var userId = GetUserId();
         var username = GetUsername();
         ConnectionRooms.TryRemove(Context.ConnectionId, out _);
+        if (ReadyPlayers.TryGetValue(gameId, out var rMap)) rMap.TryRemove(userId, out _);
+        if (ReadyPlayers.TryGetValue(gameId, out var readySet))
+            readySet.TryRemove(userId, out _);
 
         // Explicit leave: remove player's score and free up their slot in the room
         var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
@@ -232,6 +241,7 @@ public class GameHub : Hub
             await redisDb.SortedSetAddAsync(scoresKey, member, 0);
         }
         await redisDb.KeyExpireAsync(scoresKey, TimeSpan.FromHours(4));
+        ReadyPlayers.TryRemove(gameId, out _);
 
         await Clients.Group(gameId.ToString()).SendAsync("LobbyReset", cancellationToken: Context.ConnectionAborted);
     }
@@ -239,6 +249,12 @@ public class GameHub : Hub
     public async Task ToggleReady(Guid gameId, bool isReady)
     {
         var userId = GetUserId();
+        var set = ReadyPlayers.GetOrAdd(gameId, _ => new ConcurrentDictionary<Guid, byte>());
+        if (isReady)
+            set[userId] = 1;
+        else
+            set.TryRemove(userId, out _);
+
         await Clients.Group(gameId.ToString()).SendAsync("PlayerReadyChanged", new { UserId = userId, IsReady = isReady }, cancellationToken: Context.ConnectionAborted);
     }
 
@@ -262,6 +278,7 @@ public class GameHub : Hub
             : 0; // 0 = endless (∞)
         long startedAt = dict.TryGetValue("question_started_at", out var sa) && long.TryParse(sa, out var saVal) ? saVal : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+        ReadyPlayers.TryRemove(gameId, out _);
         var q = resp.Value;
         var questionDto = new JoinGame.QuestionDto(1, q.Text, null, totalQ, startedAt, timeLimit, null, q.Id);
 
@@ -315,6 +332,7 @@ public class GameHub : Hub
         result.ThrowIfError();
 
         // Remove kicked user's active connections from room tracking
+        if (ReadyPlayers.TryGetValue(gameId, out var rMap)) rMap.TryRemove(targetUserId, out _);
         foreach (var kv in ConnectionRooms.Where(kv => kv.Value.GameId == gameId && kv.Value.UserId == targetUserId).ToList())
         {
             ConnectionRooms.TryRemove(kv.Key, out _);

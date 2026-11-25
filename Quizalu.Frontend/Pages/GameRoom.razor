@@ -130,7 +130,7 @@
                         <button class="qz-btn @(_isReady ? "qz-btn-primary" : "qz-btn-secondary")"
                                 @onclick="ToggleReadyAsync"
                                 disabled="@(!_isConnected)">
-                            @(_isReady ? "Готов ✓" : "Не готов")
+                            @(_isReady ? "Готов ✓" : "Готов")
                         </button>
 
                         <button class="qz-btn qz-btn-secondary" @onclick="CopyInviteLinkAsync">
@@ -149,13 +149,21 @@
                     {
                         <button class="qz-btn qz-btn-primary qz-btn-lg"
                                 @onclick="StartGameAsync"
-                                disabled="@(!_isConnected || _isStarting)">
+                                disabled="@(!_isConnected || _isStarting || !AllPlayersReady)">
                             @(_isStarting ? "Запускаем..." : "Начать")
                         </button>
+                        @if (!AllPlayersReady)
+                        {
+                            <div class="lobby-wait-note">
+                                Ждём готовности всех игроков (@(_players.Count(p => p.IsReady)) / @_players.Count)
+                            </div>
+                        }
                     }
                     else
                     {
-                        <div class="lobby-wait-note">Ждём, пока создатель начнёт игру...</div>
+                        <div class="lobby-wait-note">
+                            @(AllPlayersReady ? "Все готовы! Ждём, пока создатель начнёт игру..." : $"Ждём готовности всех игроков ({_players.Count(p => p.IsReady)} / {_players.Count})")
+                        </div>
                     }
 
                     @if (_isOwner || _session.IsAdmin)
@@ -508,6 +516,10 @@
     private string _privateCode = string.Empty;
     private Guid _ownerId;
     private bool _isOwner => _session.UserId != Guid.Empty && _ownerId == _session.UserId;
+    private bool _allPlayersReady => _players.Count > 0 && _players.All(p => p.IsReady);
+    private int ReadyCount => _players.Count(p => p.IsReady);
+    private bool AllPlayersReady => _players.Count > 0 && _players.All(p => p.IsReady);
+    private bool AllPlayersReady => _players.Count > 0 && _players.All(p => p.IsReady);
     private bool _copiedInvite;
     private bool _isStarting;
     private bool _isReady;
@@ -833,6 +845,22 @@
                 var ready = payload.TryGetProperty("isReady", out var r) && r.GetBoolean();
                 var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid, StringComparison.OrdinalIgnoreCase));
                 if (p != null) p.IsReady = ready;
+                if (string.Equals(uid, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase))
+                    _isReady = ready;
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid[]>("ReadyStateSync", async (readyIds) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var set = new HashSet<string>(readyIds.Select(g => g.ToString()), StringComparer.OrdinalIgnoreCase);
+                foreach (var p in _players)
+                {
+                    p.IsReady = set.Contains(p.Id);
+                }
+                _isReady = set.Contains(_session.UserId.ToString());
                 StateHasChanged();
             });
         });
@@ -887,6 +915,22 @@
                 var ready = payload.TryGetProperty("isReady", out var r) && r.GetBoolean();
                 var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid, StringComparison.OrdinalIgnoreCase));
                 if (p != null) p.IsReady = ready;
+                if (string.Equals(uid, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase))
+                    _isReady = ready;
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid[]>("ReadyStateSync", async (readyIds) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var set = new HashSet<string>(readyIds.Select(g => g.ToString()), StringComparer.OrdinalIgnoreCase);
+                foreach (var p in _players)
+                {
+                    p.IsReady = set.Contains(p.Id);
+                }
+                _isReady = set.Contains(_session.UserId.ToString());
                 StateHasChanged();
             });
         });
@@ -1328,7 +1372,7 @@
         var cmdFilter = raw.Trim();
         var allCmds = new List<SlashSuggestion>
         {
-            new("/next", "следующий вопрос", "/next", false),
+            new("/skip", "следующий вопрос", "/skip", false),
             new("/stop", "закончить игру", "/stop", false),
             new("/kick", "выгнать игрока", "/kick ", true)
         };
@@ -1432,7 +1476,7 @@
 
         try
         {
-            if (cmd == "/next")
+            if (cmd == "/skip")
             {
                 await _hub.InvokeAsync("SkipQuestion", GameId);
                 return true;
@@ -1473,7 +1517,7 @@
                 return true;
             }
 
-            AddChat("", $"Неизвестная команда: {cmd}. Доступны: /next, /stop, /kick", ChatKind.System);
+            AddChat("", $"Неизвестная команда: {cmd}. Доступны: /skip, /stop, /kick", ChatKind.System);
             return true;
         }
         catch (Exception ex)
