@@ -226,6 +226,11 @@
     margin-top: 10px;
 }
 
+.vote-bar-summary {
+    justify-content: center;
+    margin-top: 16px;
+}
+
 .vote-label {
     font-size: 11px;
     color: var(--text-muted);
@@ -318,6 +323,11 @@
     justify-content: flex-end;
     gap: 6px;
     margin-top: 10px;
+}
+
+.vote-bar-summary {
+    justify-content: center;
+    margin-top: 16px;
 }
 
 .vote-label {
@@ -708,6 +718,31 @@
     color: #266E56;
     font-size: 13px;
     font-weight: 600;
+}
+
+.chat-stats-card {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-main);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.chat-stats-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.01em;
+}
+
+.chat-stats-body {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text-primary);
+    white-space: pre-line;
 }
 
 .chat-input-wrap {

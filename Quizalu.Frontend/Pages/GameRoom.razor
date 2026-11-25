@@ -229,14 +229,6 @@
                                  title="Подсказка на @(mark)% времени"></div>
                         }
                     </div>
-                    @if (_currentQuestionId.HasValue && _currentQuestionId.Value != Guid.Empty)
-                    {
-                        <div class="vote-bar">
-                            <span class="vote-label">Оценить вопрос:</span>
-                            <button type="button" class="vote-btn @(_currentVote == 1 ? "active" : "")" @onclick="@(() => VoteCurrentQuestionAsync(1))" title="Хороший вопрос">👍</button>
-                            <button type="button" class="vote-btn @(_currentVote == -1 ? "active-down" : "")" @onclick="@(() => VoteCurrentQuestionAsync(-1))" title="Плохой вопрос">👎</button>
-                        </div>
-                    }
                 </div>
             </div>
         }
@@ -279,6 +271,15 @@
                                     </span>
                                 </div>
                             }
+                        </div>
+                    }
+
+                    @if (_currentQuestionId.HasValue && _currentQuestionId.Value != Guid.Empty)
+                    {
+                        <div class="vote-bar vote-bar-summary">
+                            <span class="vote-label">Оценить вопрос:</span>
+                            <button type="button" class="vote-btn @(_currentVote == 1 ? "active" : "")" @onclick="@(() => VoteCurrentQuestionAsync(1))" title="Хороший вопрос">👍</button>
+                            <button type="button" class="vote-btn @(_currentVote == -1 ? "active-down" : "")" @onclick="@(() => VoteCurrentQuestionAsync(-1))" title="Плохой вопрос">👎</button>
                         </div>
                     }
 
@@ -343,6 +344,13 @@
                             {
                                 <strong>@msg.Text</strong>
                             }
+                        </div>
+                    }
+                    else if (msg.Kind == ChatKind.StatsCard)
+                    {
+                        <div class="chat-stats-card">
+                            <div class="chat-stats-title">@msg.Author</div>
+                            <div class="chat-stats-body">@msg.Text</div>
                         </div>
                     }
                     else if (msg.Kind == ChatKind.System)
@@ -480,7 +488,7 @@
     [Parameter] public Guid GameId { get; set; }
 
     private enum GamePhase { Lobby, Playing, RoundSummary, Finished }
-    private enum ChatKind { Normal, CorrectGuess, System }
+    private enum ChatKind { Normal, CorrectGuess, System, StatsCard }
 
     private record ChatMessage(string Author, string Text, ChatKind Kind);
 
@@ -1000,6 +1008,7 @@
                     pointsAwarded: roundEnd.PointsAwarded,
                     revealedAnswer: roundEnd.CorrectAnswer
                 );
+                _ = PostPeriodicStatsToChatAsync(_currentRound);
                 StateHasChanged();
             });
         });
@@ -1706,6 +1715,43 @@
         if (!_currentQuestionId.HasValue || _currentQuestionId.Value == Guid.Empty) return;
         _currentVote = vote;
         await Api.VoteQuestionAsync(_currentQuestionId.Value, vote);
+    }
+
+    private async Task PostPeriodicStatsToChatAsync(int finishedRound)
+    {
+        if (finishedRound <= 0 || finishedRound % 10 != 0)
+            return;
+
+        // Every 10 rounds: Room standings (all players sorted by score desc with places)
+        var rankedRoom = _players
+            .OrderByDescending(p => p.Score)
+            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (rankedRoom.Count > 0)
+        {
+            var lines = new List<string>();
+            int place = 1;
+            foreach (var p in rankedRoom)
+            {
+                lines.Add($"#{place} {p.Name} — {p.Score} очк.");
+                place++;
+            }
+            AddChat($"Статистика комнаты (раунд {finishedRound})", string.Join("\n", lines), ChatKind.StatsCard);
+        }
+
+        // Every 20 rounds: also Top-10 all-time global leaderboard
+        if (finishedRound % 20 == 0)
+        {
+            var topAllTime = (await Api.GetLeaderboardAsync()).Take(10).ToList();
+            if (topAllTime.Count > 0)
+            {
+                var lines = topAllTime.Select(r => $"#{r.Rank} {r.Username} — {r.TotalScore} очк.");
+                AddChat("Топ-10 игроков за всё время", string.Join("\n", lines), ChatKind.StatsCard);
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task CopyInviteLinkAsync()
