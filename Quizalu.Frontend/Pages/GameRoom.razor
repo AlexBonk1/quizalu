@@ -516,9 +516,7 @@
     private string _privateCode = string.Empty;
     private Guid _ownerId;
     private bool _isOwner => _session.UserId != Guid.Empty && _ownerId == _session.UserId;
-    private bool _allPlayersReady => _players.Count > 0 && _players.All(p => p.IsReady);
     private int ReadyCount => _players.Count(p => p.IsReady);
-    private bool AllPlayersReady => _players.Count > 0 && _players.All(p => p.IsReady);
     private bool AllPlayersReady => _players.Count > 0 && _players.All(p => p.IsReady);
     private bool _copiedInvite;
     private bool _isStarting;
