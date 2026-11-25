@@ -50,6 +50,44 @@ public class GameHub : Hub
         ConnectionRooms.TryRemove(Context.ConnectionId, out _);
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, gameId.ToString(), Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("UserLeft", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
+        await CleanupRoomIfFinishedAndEmptyAsync(gameId);
+    }
+
+    public async Task RestartLobby(Guid gameId)
+    {
+        var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
+        var userId = GetUserId();
+        var redisDb = redis.GetDatabase();
+        var settingsKey = RedisKeys.LobbySettings(gameId);
+
+        if (!await redisDb.KeyExistsAsync(settingsKey))
+            throw new HubException("Комната не найдена.");
+
+        var ownerIdStr = await redisDb.HashGetAsync(settingsKey, "owner_id");
+        if (!ownerIdStr.HasValue || !Guid.TryParse(ownerIdStr.ToString(), out var ownerId) || ownerId != userId)
+            throw new HubException("Только создатель комнаты может начать новую игру.");
+
+        // Reset room state back to Lobby
+        await redisDb.HashSetAsync(settingsKey, [
+            new StackExchange.Redis.HashEntry("status", "Lobby"),
+            new StackExchange.Redis.HashEntry("current_question_index", 0),
+            new StackExchange.Redis.HashEntry("global_round_number", 0),
+            new StackExchange.Redis.HashEntry("question_id", string.Empty),
+            new StackExchange.Redis.HashEntry("hint_sent_count", 0)
+        ]);
+        await redisDb.KeyExpireAsync(settingsKey, TimeSpan.FromHours(4));
+        await redisDb.KeyDeleteAsync(RedisKeys.Questions(gameId));
+
+        // Reset all player scores to 0
+        var scoresKey = RedisKeys.Scores(gameId);
+        var members = await redisDb.SortedSetRangeByRankAsync(scoresKey);
+        foreach (var member in members)
+        {
+            await redisDb.SortedSetAddAsync(scoresKey, member, 0);
+        }
+        await redisDb.KeyExpireAsync(scoresKey, TimeSpan.FromHours(4));
+
+        await Clients.Group(gameId.ToString()).SendAsync("LobbyReset", cancellationToken: Context.ConnectionAborted);
     }
 
     public async Task ToggleReady(Guid gameId, bool isReady)
@@ -117,8 +155,31 @@ public class GameHub : Hub
         if (ConnectionRooms.TryRemove(Context.ConnectionId, out var info))
         {
             await Clients.Group(info.GameId.ToString()).SendAsync("PlayerDisconnected", info.UserId);
+            await CleanupRoomIfFinishedAndEmptyAsync(info.GameId);
         }
 
         await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task CleanupRoomIfFinishedAndEmptyAsync(Guid gameId)
+    {
+        bool anyRemaining = ConnectionRooms.Values.Any(x => x.GameId == gameId);
+        if (anyRemaining) return;
+
+        var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
+        var redisDb = redis.GetDatabase();
+        var settingsKey = RedisKeys.LobbySettings(gameId);
+        if (!await redisDb.KeyExistsAsync(settingsKey)) return;
+
+        var status = await redisDb.HashGetAsync(settingsKey, "status");
+        if (status.HasValue && (
+            string.Equals(status.ToString(), "Finished", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status.ToString(), "Closed", StringComparison.OrdinalIgnoreCase)))
+        {
+            await redisDb.SetRemoveAsync(RedisKeys.Lobbies, gameId.ToString());
+            await redisDb.KeyDeleteAsync(settingsKey);
+            await redisDb.KeyDeleteAsync(RedisKeys.Scores(gameId));
+            await redisDb.KeyDeleteAsync(RedisKeys.Questions(gameId));
+        }
     }
 }

@@ -107,7 +107,7 @@ public class EndGame
                 throw;
             }
 
-            await redisDb.HashSetAsync(lobbySettingsKey, [new HashEntry("status", "Closed")]);
+            await redisDb.HashSetAsync(lobbySettingsKey, [new HashEntry("status", "Finished")]);
             await redisDb.KeyExpireAsync(lobbySettingsKey, TimeSpan.FromMinutes(30));
             await redisDb.KeyExpireAsync(scoresKey, TimeSpan.FromMinutes(30));
 

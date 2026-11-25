@@ -296,7 +296,18 @@
                         }
                     </div>
 
-                    <button class="qz-btn qz-btn-primary qz-btn-full" style="margin-top: 20px;" @onclick="LeaveRoomAsync">
+                    @if (_isOwner)
+                    {
+                        <button class="qz-btn qz-btn-primary qz-btn-full" style="margin-top: 20px;" @onclick="RestartLobbyAsync" disabled="@(!_isConnected)">
+                            Новая игра в этой комнате
+                        </button>
+                    }
+                    else
+                    {
+                        <div class="lobby-wait-note" style="margin-top: 16px;">Ждём, пока создатель начнёт новую игру...</div>
+                    }
+
+                    <button class="qz-btn qz-btn-secondary qz-btn-full" style="margin-top: 10px;" @onclick="LeaveRoomAsync">
                         Вернуться к комнатам
                     </button>
                 </div>
@@ -890,6 +901,29 @@
                 StateHasChanged();
             });
         });
+
+        _hub.On("LobbyReset", async () =>
+        {
+            await InvokeAsync(() =>
+            {
+                StopRoundTimer();
+                _summaryCts?.Cancel();
+                _pendingNextQuestion = null;
+                _phase = GamePhase.Lobby;
+                _currentRound = 1;
+                _myScore = 0;
+                _isReady = false;
+                _displayedHintChars.Clear();
+                _floatingThoughts.Clear();
+                foreach (var p in _players)
+                {
+                    p.Score = 0;
+                    p.IsReady = false;
+                }
+                AddChat("", "Создатель открыл лобби для новой игры", ChatKind.System);
+                StateHasChanged();
+            });
+        });
     }
 
     private async Task HandleScoreUpdatedAsync(JsonElement payload)
@@ -1166,6 +1200,22 @@
             catch (Exception ex)
             {
                 _connectionError = ex.Message;
+            }
+        }
+    }
+
+    private async Task RestartLobbyAsync()
+    {
+        if (_hub is not null && _isConnected && _isOwner)
+        {
+            _connectionError = null;
+            try
+            {
+                await _hub.InvokeAsync("RestartLobby", GameId);
+            }
+            catch (Exception ex)
+            {
+                _connectionError = $"Не удалось перезапустить комнату: {ex.Message}";
             }
         }
     }
