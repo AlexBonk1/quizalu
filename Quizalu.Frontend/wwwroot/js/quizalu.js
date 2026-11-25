@@ -91,7 +91,21 @@ window.quizaluUi = {
         const el = document.getElementById(elementId);
         if (el) {
             el.focus();
+            const len = el.value ? el.value.length : 0;
+            try { el.setSelectionRange(len, len); } catch { }
         }
+    },
+    bindMinecraftSlashKeys: (elementId) => {
+        const el = document.getElementById(elementId);
+        if (!el || el.dataset.mcBound === "1") return;
+        el.dataset.mcBound = "1";
+        el.addEventListener("keydown", (e) => {
+            const hasPopup = !!document.querySelector(".slash-popup");
+            if (!hasPopup) return;
+            if (e.key === "Tab" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+                e.preventDefault();
+            }
+        });
     }
 };
 

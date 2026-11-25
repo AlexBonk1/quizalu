@@ -362,13 +362,13 @@
                         var item = _slashSuggestions[idx];
                         <button type="button"
                                 class="slash-item @(idx == _slashSelectedIndex ? "active" : "")"
+                                @onmouseenter="@(() => _slashSelectedIndex = idx)"
                                 @onmousedown:preventDefault="true"
-                                @onclick="@(() => ApplySlashSuggestion(item))">
+                                @onclick="@(() => ApplySlashSuggestion(item, fromClick: true))">
                             <span class="slash-item-cmd">@item.Label</span>
                             <span class="slash-item-desc">@item.Description</span>
                         </button>
                     }
-                    <div class="slash-hint">Tab — выбрать · ↑↓ — навигация</div>
                 </div>
             }
 
@@ -380,7 +380,6 @@
                        value="@_answerInput"
                        @oninput="OnChatInputChanged"
                        @onkeydown="OnChatKeyDown"
-                       @onkeydown:preventDefault="@_preventTabDefault"
                        autocomplete="off"
                        autofocus />
             </form>
@@ -526,11 +525,11 @@
     private int _editRoundTime = 45;
     private int _editDifficulty = 0;
 
-    // Slash commands autocomplete (owner only)
-    private record SlashSuggestion(string Label, string Description, string InsertText, bool KeepPopupOpen);
+    // Slash commands autocomplete (owner only, Minecraft-style)
+    private record SlashSuggestion(string Label, string Description, string InsertText, bool OpensNextStage);
     private List<SlashSuggestion> _slashSuggestions = new();
     private int _slashSelectedIndex;
-    private bool _preventTabDefault;
+    private bool _isTabCycling;
 
     // Game state
     private GamePhase _phase = GamePhase.Lobby;
@@ -600,7 +599,12 @@
     {
         if (firstRender)
         {
-            try { await JS.InvokeVoidAsync("quizaluUi.focusElement", "answer-input"); } catch { }
+            try
+            {
+                await JS.InvokeVoidAsync("quizaluUi.bindMinecraftSlashKeys", "answer-input");
+                await JS.InvokeVoidAsync("quizaluUi.focusElement", "answer-input");
+            }
+            catch { }
         }
     }
 
@@ -1287,6 +1291,7 @@
     private void OnChatInputChanged(ChangeEventArgs e)
     {
         _answerInput = e.Value?.ToString() ?? string.Empty;
+        _isTabCycling = false;
         RefreshSlashSuggestions();
     }
 
@@ -1296,14 +1301,11 @@
         _slashSelectedIndex = 0;
 
         if (!_isOwner || !_answerInput.StartsWith("/"))
-        {
-            _preventTabDefault = false;
             return;
-        }
 
         var raw = _answerInput;
 
-        // If typing "/kick ..." -> suggest players (excluding self!)
+        // Stage 2: "/kick ..." -> suggest players (excluding self!)
         if (raw.StartsWith("/kick ", StringComparison.OrdinalIgnoreCase))
         {
             var filter = raw[6..].Trim();
@@ -1312,74 +1314,99 @@
                 if (string.Equals(p.Id, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase))
                     continue; // Cannot kick self
 
-                if (string.IsNullOrEmpty(filter) || p.Name.StartsWith(filter, StringComparison.OrdinalIgnoreCase) || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                if (string.IsNullOrEmpty(filter)
+                    || p.Name.StartsWith(filter, StringComparison.OrdinalIgnoreCase)
+                    || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 {
-                    _slashSuggestions.Add(new SlashSuggestion(p.Name, "Выгнать игрока", $"/kick {p.Name}", false));
+                    _slashSuggestions.Add(new SlashSuggestion(p.Name, "выгнать", $"/kick {p.Name}", false));
                 }
             }
+            return;
         }
-        else
+
+        // Stage 1: command list
+        var cmdFilter = raw.Trim();
+        var allCmds = new List<SlashSuggestion>
         {
-            var cmdFilter = raw.Trim();
-            var allCmds = new List<SlashSuggestion>
-            {
-                new("/next", "Следующий вопрос", "/next", false),
-                new("/stop", "Закончить игру", "/stop", false),
-                new("/kick", "Выгнать игрока из комнаты", "/kick ", true)
-            };
+            new("/next", "следующий вопрос", "/next", false),
+            new("/stop", "закончить игру", "/stop", false),
+            new("/kick", "выгнать игрока", "/kick ", true)
+        };
 
-            foreach (var cmd in allCmds)
+        foreach (var cmd in allCmds)
+        {
+            if (cmd.Label.StartsWith(cmdFilter, StringComparison.OrdinalIgnoreCase))
             {
-                if (cmd.Label.StartsWith(cmdFilter, StringComparison.OrdinalIgnoreCase))
-                {
-                    _slashSuggestions.Add(cmd);
-                }
+                _slashSuggestions.Add(cmd);
             }
         }
-
-        _preventTabDefault = _slashSuggestions.Count > 0;
     }
 
     private void OnChatKeyDown(KeyboardEventArgs e)
     {
         if (!_isOwner || _slashSuggestions.Count == 0)
-        {
-            _preventTabDefault = false;
             return;
-        }
 
         if (e.Key == "Tab")
         {
-            _preventTabDefault = true;
+            // Minecraft-style Tab:
+            // - If only 1 match or not yet cycling, insert current highlighted match.
+            // - If already cycling through multiple matches, move to next (or prev with Shift+Tab) and insert it!
+            if (_isTabCycling && _slashSuggestions.Count > 1)
+            {
+                _slashSelectedIndex = e.ShiftKey
+                    ? (_slashSelectedIndex - 1 + _slashSuggestions.Count) % _slashSuggestions.Count
+                    : (_slashSelectedIndex + 1) % _slashSuggestions.Count;
+            }
+
             var chosen = _slashSuggestions[Math.Clamp(_slashSelectedIndex, 0, _slashSuggestions.Count - 1)];
-            ApplySlashSuggestion(chosen);
+            _answerInput = chosen.InsertText;
+
+            if (chosen.OpensNextStage)
+            {
+                // e.g. /kick -> immediately open player list!
+                _isTabCycling = false;
+                RefreshSlashSuggestions();
+            }
+            else if (_slashSuggestions.Count == 1)
+            {
+                _isTabCycling = false;
+            }
+            else
+            {
+                _isTabCycling = true;
+            }
+
+            _ = FocusInputAsync();
         }
         else if (e.Key == "ArrowDown")
         {
             _slashSelectedIndex = (_slashSelectedIndex + 1) % _slashSuggestions.Count;
+            _isTabCycling = false;
         }
         else if (e.Key == "ArrowUp")
         {
             _slashSelectedIndex = (_slashSelectedIndex - 1 + _slashSuggestions.Count) % _slashSuggestions.Count;
+            _isTabCycling = false;
         }
         else if (e.Key == "Escape")
         {
             _slashSuggestions.Clear();
-            _preventTabDefault = false;
+            _isTabCycling = false;
         }
     }
 
-    private void ApplySlashSuggestion(SlashSuggestion suggestion)
+    private void ApplySlashSuggestion(SlashSuggestion suggestion, bool fromClick = false)
     {
         _answerInput = suggestion.InsertText;
-        if (suggestion.KeepPopupOpen)
+        _isTabCycling = false;
+        if (suggestion.OpensNextStage)
         {
             RefreshSlashSuggestions();
         }
         else
         {
             _slashSuggestions.Clear();
-            _preventTabDefault = false;
         }
         _ = FocusInputAsync();
     }
@@ -1463,7 +1490,7 @@
 
         _answerInput = string.Empty;
         _slashSuggestions.Clear();
-        _preventTabDefault = false;
+        _isTabCycling = false;
 
         if (await TryExecuteSlashCommandAsync(text))
         {
