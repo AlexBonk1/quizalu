@@ -29,6 +29,13 @@ public class GameHub : Hub
         return Guid.Parse(userIdStr);
     }
 
+    private string GetUsername()
+    {
+        return Context.User?.FindFirst(ClaimTypes.Name)?.Value
+               ?? Context.User?.FindFirst("unique_name")?.Value
+               ?? "Игрок";
+    }
+
     public async Task<JoinGame.QuestionDto?> JoinGame(Guid gameId)
     {
         var handler = _serviceProvider.GetRequiredService<JoinGame.Handler>();
@@ -123,13 +130,33 @@ public class GameHub : Hub
         await Clients.Group(gameId.ToString()).SendAsync("GameStarted", cancellationToken: Context.ConnectionAborted);
     }
 
+    public async Task SendChatMessage(Guid gameId, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        var userId = GetUserId();
+        var username = GetUsername();
+        await Clients.Group(gameId.ToString()).SendAsync("ChatMessageReceived", new
+        {
+            UserId = userId,
+            Username = username,
+            Message = message.Trim()
+        }, cancellationToken: Context.ConnectionAborted);
+    }
+
     public async Task SubmitAnswer(Guid gameId, string answer)
     {
         var handler = _serviceProvider.GetRequiredService<SubmitAnswer.Handler>();
         var userId = GetUserId();
+        var username = GetUsername();
         var resp = await handler.HandleAsync(new SubmitAnswer.Request(gameId, answer), userId, Context.ConnectionAborted);
         resp.ThrowIfError();
-        await Clients.Group(gameId.ToString()).SendAsync("ScoreUpdated", new { ConnectionId = Context.ConnectionId, Answer = answer }, cancellationToken: Context.ConnectionAborted);
+        await Clients.Group(gameId.ToString()).SendAsync("ScoreUpdated", new
+        {
+            ConnectionId = Context.ConnectionId,
+            UserId = userId,
+            Username = username,
+            Answer = answer
+        }, cancellationToken: Context.ConnectionAborted);
     }
 
     public async Task EndGame(Guid gameId)

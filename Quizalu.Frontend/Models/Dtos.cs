@@ -80,6 +80,7 @@ public class PlayerScoreDto
 {
     public string UserId { get; set; } = string.Empty;
     public double Score { get; set; }
+    public string Username { get; set; } = string.Empty;
 }
 
 public class GameDetailsDto

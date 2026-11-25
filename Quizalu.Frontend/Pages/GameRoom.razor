@@ -35,6 +35,12 @@
             <div class="game-meta-right">
                 <span class="meta-score">Счёт: <strong>@_myScore</strong></span>
 
+                <button class="meta-icon-btn"
+                        @onclick="ToggleThemeAsync"
+                        title="Переключить тему">
+                    @(_isDarkTheme ? "☀️" : "🌙")
+                </button>
+
                 <button class="meta-icon-btn @(Sound.IsMuted ? "muted" : "")"
                         @onclick="ToggleSoundAsync"
                         title="@(Sound.IsMuted ? "Включить звук" : "Отключить звук")">
@@ -458,6 +464,7 @@
     private bool _isStarting;
     private bool _isReady;
     private bool _isReconnecting;
+    private bool _isDarkTheme;
     private Guid? _currentQuestionId;
     private int _currentVote;
     private List<CategoryDto> _allCategories = new();
@@ -523,6 +530,12 @@
         }
 
         await Sound.InitializeAsync();
+        try
+        {
+            var t = await JS.InvokeAsync<string>("quizaluTheme.getCurrent");
+            _isDarkTheme = t == "dark";
+        }
+        catch { }
         await LoadRoomMetadataAsync();
         await ConnectAndJoinHubAsync();
     }
@@ -565,11 +578,12 @@
             }
 
             _players.Clear();
-            int idx = 1;
             foreach (var s in details.Scores)
             {
                 var isMe = string.Equals(s.UserId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
-                var name = isMe ? _session.Username : $"Игрок {idx}";
+                var name = isMe
+                    ? _session.Username
+                    : (!string.IsNullOrWhiteSpace(s.Username) ? s.Username : "Игрок");
                 _players.Add(new PlayerEntry
                 {
                     Id = s.UserId,
@@ -578,7 +592,6 @@
                     IsOwner = string.Equals(s.UserId, _ownerId.ToString(), StringComparison.OrdinalIgnoreCase)
                 });
                 if (isMe) _myScore = (int)s.Score;
-                idx++;
             }
         }
 
@@ -677,16 +690,24 @@
                 {
                     foreach (var s in details.Scores)
                     {
-                        if (_players.All(p => !string.Equals(p.Id, s.UserId, StringComparison.OrdinalIgnoreCase)))
+                        var isMe = string.Equals(s.UserId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
+                        var resolvedName = isMe
+                            ? _session.Username
+                            : (!string.IsNullOrWhiteSpace(s.Username) ? s.Username : "Игрок");
+                        var existing = _players.FirstOrDefault(p => string.Equals(p.Id, s.UserId, StringComparison.OrdinalIgnoreCase));
+                        if (existing == null)
                         {
-                            var isMe = string.Equals(s.UserId, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
                             _players.Add(new PlayerEntry
                             {
                                 Id = s.UserId,
-                                Name = isMe ? _session.Username : $"Игрок {_players.Count + 1}",
+                                Name = resolvedName,
                                 Score = (int)s.Score,
                                 IsOwner = string.Equals(s.UserId, _ownerId.ToString(), StringComparison.OrdinalIgnoreCase)
                             });
+                        }
+                        else if (!string.IsNullOrWhiteSpace(resolvedName))
+                        {
+                            existing.Name = resolvedName;
                         }
                     }
                 }
@@ -891,6 +912,26 @@
             });
         });
 
+        _hub.On<JsonElement>("ChatMessageReceived", async (payload) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var msgText = payload.TryGetProperty("message", out var m) ? m.GetString() : null;
+                if (string.IsNullOrWhiteSpace(msgText)) return;
+
+                var uid = payload.TryGetProperty("userId", out var u) ? u.ToString() : string.Empty;
+                var uname = payload.TryGetProperty("username", out var n) ? n.GetString() : null;
+                var isMe = string.Equals(uid, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
+                var player = _players.FirstOrDefault(p => string.Equals(p.Id, uid, StringComparison.OrdinalIgnoreCase));
+                var author = isMe
+                    ? _session.Username
+                    : (!string.IsNullOrWhiteSpace(uname) ? uname : player?.Name ?? "Игрок");
+
+                AddChat(author, msgText, ChatKind.Normal);
+                StateHasChanged();
+            });
+        });
+
         _hub.On("GameEnded", async () =>
         {
             await InvokeAsync(() =>
@@ -975,8 +1016,20 @@
             }
 
             var connId = payload.TryGetProperty("connectionId", out var connEl) ? connEl.GetString() : null;
-            var isMe = !string.IsNullOrEmpty(connId) && string.Equals(connId, _hub?.ConnectionId, StringComparison.Ordinal);
-            var author = isMe ? _session.Username : "Игрок";
+            var uid = payload.TryGetProperty("userId", out var uidEl) ? uidEl.ToString() : string.Empty;
+            var uname = payload.TryGetProperty("username", out var unameEl) ? unameEl.GetString() : null;
+
+            var isMe = (!string.IsNullOrEmpty(connId) && string.Equals(connId, _hub?.ConnectionId, StringComparison.Ordinal))
+                       || string.Equals(uid, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
+            var matchedPlayer = _players.FirstOrDefault(p => string.Equals(p.Id, uid, StringComparison.OrdinalIgnoreCase));
+            var author = isMe
+                ? _session.Username
+                : (!string.IsNullOrWhiteSpace(uname) ? uname : matchedPlayer?.Name ?? "Игрок");
+
+            if (matchedPlayer != null && !string.IsNullOrWhiteSpace(uname) && !isMe)
+            {
+                matchedPlayer.Name = uname;
+            }
 
             AddChat(author, answerText, ChatKind.Normal);
 
@@ -1170,11 +1223,18 @@
         _answerInput = string.Empty;
         _lastSubmittedByMe = text;
 
-        if (_hub is not null && _isConnected && _phase == GamePhase.Playing)
+        if (_hub is not null && _isConnected)
         {
             try
             {
-                await _hub.InvokeAsync("SubmitAnswer", GameId, text);
+                if (_phase == GamePhase.Playing)
+                {
+                    await _hub.InvokeAsync("SubmitAnswer", GameId, text);
+                }
+                else
+                {
+                    await _hub.InvokeAsync("SendChatMessage", GameId, text);
+                }
             }
             catch (Exception ex)
             {
@@ -1183,7 +1243,6 @@
         }
         else
         {
-            // Local lobby chat message
             AddChat(_session.Username, text, ChatKind.Normal);
         }
 
@@ -1328,6 +1387,16 @@
     private async Task ToggleSoundAsync()
     {
         await Sound.ToggleMuteAsync();
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            var next = await JS.InvokeAsync<string>("quizaluTheme.toggle");
+            _isDarkTheme = next == "dark";
+        }
+        catch { }
     }
 
     private void AddChat(string author, string text, ChatKind kind)

@@ -36,11 +36,11 @@ public class AnswerNormalizerService : IAnswerNormalizerService
     }
     public string[] Trimming(string answer)
     {
-        answer = answer.ToLower().Trim();
+        answer = answer.ToLowerInvariant().Replace('ё', 'е').Trim();
         answer = new string(answer.Select(c => !char.IsPunctuation(c) ? c : ' ').ToArray()) ?? "";
-        
+
         var lex = answer.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        
+
         return lex;
     }
     private string[] Stemming(string[] lexemes)

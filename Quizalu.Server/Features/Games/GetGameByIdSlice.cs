@@ -1,3 +1,4 @@
+using Dapper;
 using ErrorOr;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
@@ -21,29 +22,32 @@ public class GetGameByIdSlice : IEndpoint
         }
     }
 
-    public record PlayerScoreDto(string UserId, double Score);
-    
+    public record PlayerScoreDto(string UserId, double Score, string Username);
+
     public record Response(
-        Guid Id, 
-        string Title, 
-        string CategoryId, 
-        int MaxPlayers, 
-        int CurrentPlayers, 
-        string Status, 
+        Guid Id,
+        string Title,
+        string CategoryId,
+        int MaxPlayers,
+        int CurrentPlayers,
+        string Status,
         Guid OwnerId,
         IEnumerable<PlayerScoreDto> Scores
     );
 
+    private record UserNameRow(Guid Id, string Username);
+
     public async Task<ErrorOr<Response>> Handle(
         Request req,
-        IConnectionMultiplexer connection, 
+        IConnectionMultiplexer connection,
+        IDbConnectionService db,
         CancellationToken ct)
     {
         var redisDb = connection.GetDatabase();
 
         var settingsKey = RedisKeys.LobbySettings(req.Id);
         var hashEntries = await redisDb.HashGetAllAsync(settingsKey);
-        
+
         if (hashEntries.Length == 0)
         {
             return Error.NotFound("Game.NotFound", $"Game with ID '{req.Id}' was not found.");
@@ -60,13 +64,33 @@ public class GetGameByIdSlice : IEndpoint
 
         var scoresKey = RedisKeys.Scores(req.Id);
         var sortedSetEntries = await redisDb.SortedSetRangeByRankWithScoresAsync(scoresKey, 0, -1, Order.Descending);
-        
-        var scores = sortedSetEntries.Select(x => new PlayerScoreDto(
-            UserId: x.Element.ToString(),
-            Score: x.Score
-        )).ToList();
 
-        var response = new Response(
+        var userGuids = sortedSetEntries
+            .Select(x => Guid.TryParse(x.Element.ToString(), out var g) ? g : Guid.Empty)
+            .Where(g => g != Guid.Empty)
+            .Distinct()
+            .ToArray();
+
+        var nameMap = new Dictionary<Guid, string>();
+        if (userGuids.Length > 0)
+        {
+            using var conn = await db.CreateConnectionAsync();
+            const string sql = "SELECT id AS Id, username AS Username FROM users WHERE id = ANY(@Ids)";
+            var rows = await conn.QueryAsync<UserNameRow>(sql, new { Ids = userGuids });
+            foreach (var r in rows)
+            {
+                nameMap[r.Id] = r.Username;
+            }
+        }
+
+        var scores = sortedSetEntries.Select(x =>
+        {
+            var idStr = x.Element.ToString();
+            var name = Guid.TryParse(idStr, out var g) && nameMap.TryGetValue(g, out var uname) ? uname : "Игрок";
+            return new PlayerScoreDto(idStr, x.Score, name);
+        }).ToList();
+
+        return new Response(
             Id: req.Id,
             Title: title,
             CategoryId: categoryId,
@@ -76,21 +100,20 @@ public class GetGameByIdSlice : IEndpoint
             OwnerId: ownerId,
             Scores: scores
         );
-
-        return response;
     }
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/games/{id:guid}", async (
-            Guid id, 
-            IConnectionMultiplexer connection, 
+            Guid id,
+            IConnectionMultiplexer connection,
+            IDbConnectionService db,
             CancellationToken ct) =>
         {
             var request = new Request(id);
             var slice = new GetGameByIdSlice();
-            var result = await slice.Handle(request, connection, ct);
-            
+            var result = await slice.Handle(request, connection, db, ct);
+
             return result.Match(
                 response => Results.Ok(response),
                 errors => errors.ToProblemDetails()

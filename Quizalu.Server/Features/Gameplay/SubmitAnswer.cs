@@ -129,12 +129,8 @@ public class SubmitAnswer
             var normalizer = new AnswerNormalizerService();
             var checker = new AnswerCheckerService();
 
-            var normalizedSubmitted = normalizer.Normalize(req.Answer);
-            logger.LogInformation("Normalized submitted answer: {NormalizedSubmitted}", normalizedSubmitted);
-            var normalizedCorrect = normalizer.Normalize(question.Answer);
-            logger.LogInformation("Normalized correct answer: {NormalizedCorrect}", normalizedCorrect);
-            bool isCorrect = checker.CheckAnswer(normalizedCorrect, normalizedSubmitted, normalizer);
-            logger.LogInformation("Answer correctness: {IsCorrect}", isCorrect);
+            bool isCorrect = checker.CheckAnswer(question.Answer, req.Answer, normalizer);
+            logger.LogInformation("Answer check: submitted='{Submitted}', correct='{Correct}', isCorrect={IsCorrect}", req.Answer, question.Answer, isCorrect);
             if (!isCorrect)
             {
                 return new { IsCorrect = false, PointsAwarded = 0 };
