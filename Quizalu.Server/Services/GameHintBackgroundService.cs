@@ -181,6 +181,7 @@ public class GameHintBackgroundService : BackgroundService
 
                 if (nextIndex >= totalQuestions)
                 {
+                    await MatchStatsSyncService.SyncGameAsync(gameId, redis, db);
                     await redisDb.HashSetAsync(settingsKey, [
                         new HashEntry("status", "Finished"),
                         new HashEntry("current_question_index", nextIndex),

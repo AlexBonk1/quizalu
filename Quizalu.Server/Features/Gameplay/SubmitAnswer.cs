@@ -249,6 +249,7 @@ public class SubmitAnswer
             }
             else if (status == "Finished")
             {
+                await Services.MatchStatsSyncService.SyncGameAsync(req.GameId, _redis, _db);
                 await _hubContext.Clients.Group(req.GameId.ToString()).SendAsync("GameEnded", ct);
             }
 

@@ -67,8 +67,12 @@ public class GameHub : Hub
         if (ReadyPlayers.TryGetValue(gameId, out var readySet))
             readySet.TryRemove(userId, out _);
 
-        // Explicit leave: remove player's score and free up their slot in the room
+        // Persist current game scores to global stats BEFORE removing the leaving player
         var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
+        var db = _serviceProvider.GetRequiredService<Quizalu.Server.Abstractions.IDbConnectionService>();
+        try { await Services.MatchStatsSyncService.SyncGameAsync(gameId, redis, db); } catch { }
+
+        // Explicit leave: remove player's score and free up their slot in the room
         var redisDb = redis.GetDatabase();
         var scoresKey = RedisKeys.Scores(gameId);
         var settingsKey = RedisKeys.LobbySettings(gameId);
@@ -225,6 +229,7 @@ public class GameHub : Hub
         // Reset room state back to Lobby
         await redisDb.HashSetAsync(settingsKey, [
             new StackExchange.Redis.HashEntry("status", "Lobby"),
+            new StackExchange.Redis.HashEntry("match_id", string.Empty),
             new StackExchange.Redis.HashEntry("current_question_index", 0),
             new StackExchange.Redis.HashEntry("global_round_number", 0),
             new StackExchange.Redis.HashEntry("question_id", string.Empty),
@@ -339,6 +344,11 @@ public class GameHub : Hub
 
     public async Task KickUser(Guid gameId, Guid targetUserId)
     {
+        // Persist current game scores to global stats BEFORE kicking and removing from Redis
+        var redis = _serviceProvider.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
+        var db = _serviceProvider.GetRequiredService<Quizalu.Server.Abstractions.IDbConnectionService>();
+        try { await Services.MatchStatsSyncService.SyncGameAsync(gameId, redis, db); } catch { }
+
         var handler = _serviceProvider.GetRequiredService<KickUser.Handler>();
         var userId = GetUserId();
         var result = await handler.HandleAsync(new KickUser.Request(gameId, targetUserId), userId, Context.ConnectionAborted);

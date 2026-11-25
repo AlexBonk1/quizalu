@@ -62,51 +62,7 @@ public class EndGame
             }
 
             var scoresKey = RedisKeys.Scores(req.GameId);
-            var sortedSetEntries = await redisDb.SortedSetRangeByRankWithScoresAsync(scoresKey, 0, -1, Order.Descending);
-
-            var players = sortedSetEntries.Select(x => new
-            {
-                UserId = Guid.TryParse(x.Element.ToString(), out var uid) ? uid : Guid.Empty,
-                Score = (int)x.Score
-            }).Where(p => p.UserId != Guid.Empty).ToList();
-
-            Guid? winnerId = players.FirstOrDefault()?.UserId;
-            if (winnerId == Guid.Empty) winnerId = null;
-
-            using var connection = await _db.CreateConnectionAsync();
-            using var transaction = connection.BeginTransaction();
-
-            var matchId = Guid.NewGuid();
-            try
-            {
-                const string insertMatchSql = @"INSERT INTO matches (id, played_at, players_count, winner_id) VALUES (@Id, CURRENT_TIMESTAMP, @PlayersCount, @WinnerId)";
-                await connection.ExecuteAsync(insertMatchSql, new
-                {
-                    Id = matchId,
-                    PlayersCount = players.Count,
-                    WinnerId = winnerId
-                }, transaction);
-
-                const string insertResultSql = @"INSERT INTO match_results (match_id, user_id, score, rank) VALUES (@MatchId, @UserId, @Score, @Rank)";
-                int rank = 1;
-                foreach (var player in players)
-                {
-                    await connection.ExecuteAsync(insertResultSql, new
-                    {
-                        MatchId = matchId,
-                        UserId = player.UserId,
-                        Score = player.Score,
-                        Rank = rank++
-                    }, transaction);
-                }
-
-                transaction.Commit();
-            }
-            catch
-            {
-                transaction.Rollback();
-                throw;
-            }
+            await Services.MatchStatsSyncService.SyncGameAsync(req.GameId, _redis, _db);
 
             await redisDb.HashSetAsync(lobbySettingsKey, [new HashEntry("status", "Finished")]);
             await redisDb.KeyExpireAsync(lobbySettingsKey, TimeSpan.FromMinutes(30));

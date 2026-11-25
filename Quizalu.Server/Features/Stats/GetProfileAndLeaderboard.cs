@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Quizalu.Server.Abstractions;
+using Quizalu.Server.Services;
+using StackExchange.Redis;
 
 namespace Quizalu.Server.Features.Stats;
 
@@ -40,8 +42,10 @@ public class GetProfileAndLeaderboard : IEndpoint
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/leaderboard", async (IDbConnectionService db) =>
+        app.MapGet("/api/leaderboard", async (IConnectionMultiplexer redis, IDbConnectionService db) =>
         {
+            await MatchStatsSyncService.SyncAllActiveGamesAsync(redis, db);
+
             using var conn = await db.CreateConnectionAsync();
             const string sql = @"
                 SELECT
@@ -61,8 +65,10 @@ public class GetProfileAndLeaderboard : IEndpoint
         .AllowAnonymous()
         .WithTags("Stats");
 
-        app.MapGet("/api/users/me/profile", async (ClaimsPrincipal user, IDbConnectionService db) =>
+        app.MapGet("/api/users/me/profile", async (ClaimsPrincipal user, IConnectionMultiplexer redis, IDbConnectionService db) =>
         {
+            await MatchStatsSyncService.SyncAllActiveGamesAsync(redis, db);
+
             var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.FindFirst("sub")?.Value;
             if (!Guid.TryParse(userIdStr, out var userId))
                 return Results.Unauthorized();

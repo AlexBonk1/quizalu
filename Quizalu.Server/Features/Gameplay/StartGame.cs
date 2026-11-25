@@ -135,6 +135,7 @@ public class StartGame
             var startedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             await redisDb.HashSetAsync(lobbySettingsKey, [
                 new HashEntry("status", "InProgress"),
+                new HashEntry("match_id", Guid.NewGuid().ToString()),
                 new HashEntry("current_question_index", 0),
                 new HashEntry("global_round_number", 1),
                 new HashEntry("question_id", questionsList[0].Id.ToString()),
