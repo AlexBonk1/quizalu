@@ -2,6 +2,7 @@
 @using System.Text.Json
 @inject AuthService Auth
 @inject QuizApiService Api
+@inject IJSRuntime JS
 @inject NavigationManager Nav
 
 <PageTitle>quizalu — Админ-панель</PageTitle>
@@ -16,14 +17,19 @@
             <span class="qz-badge qz-badge-mint">Админ-панель</span>
         </div>
 
-        <div class="admin-tabs">
-            <button class="admin-tab @(_activeTab == "packs" ? "active" : "")"
-                    @onclick="@(() => _activeTab = "packs")">
-                Пакеты вопросов
-            </button>
-            <button class="admin-tab @(_activeTab == "users" ? "active" : "")"
-                    @onclick="@(() => _activeTab = "users")">
-                Пользователи
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="admin-tabs">
+                <button class="admin-tab @(_activeTab == "packs" ? "active" : "")"
+                        @onclick="@(() => _activeTab = "packs")">
+                    Пакеты вопросов
+                </button>
+                <button class="admin-tab @(_activeTab == "users" ? "active" : "")"
+                        @onclick="@(() => _activeTab = "users")">
+                    Пользователи
+                </button>
+            </div>
+            <button type="button" class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="ToggleThemeAsync" title="Переключить тему">
+                @(_isDarkTheme ? "☀️" : "🌙")
             </button>
         </div>
     </header>
@@ -325,6 +331,7 @@
     private bool _noticeIsError;
     private bool _isBusy;
     private bool _isLoadingQuestions;
+    private bool _isDarkTheme;
 
     private List<CategoryDto> _categories = new();
     private Guid? _selectedCategoryId = null; // null = Все вопросы
@@ -357,6 +364,13 @@
             Nav.NavigateTo("/rooms", replace: true);
             return;
         }
+
+        try
+        {
+            var t = await JS.InvokeAsync<string>("quizaluTheme.getCurrent");
+            _isDarkTheme = t == "dark";
+        }
+        catch { }
 
         await LoadInitialDataAsync();
     }
@@ -724,5 +738,15 @@
     {
         _notice = text;
         _noticeIsError = isError;
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            var next = await JS.InvokeAsync<string>("quizaluTheme.toggle");
+            _isDarkTheme = next == "dark";
+        }
+        catch { }
     }
 }

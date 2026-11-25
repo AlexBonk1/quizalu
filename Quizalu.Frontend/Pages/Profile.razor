@@ -1,6 +1,7 @@
 @page "/profile"
 @inject AuthService Auth
 @inject QuizApiService Api
+@inject IJSRuntime JS
 @inject NavigationManager Nav
 
 <PageTitle>quizalu — Профиль и рейтинг</PageTitle>
@@ -13,7 +14,12 @@
             </button>
             <span class="qz-logo" style="font-size: 20px;">quizalu</span>
         </div>
-        <span class="qz-badge qz-badge-mint">Профиль и рейтинг</span>
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <span class="qz-badge qz-badge-mint">Профиль и рейтинг</span>
+            <button type="button" class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="ToggleThemeAsync" title="Переключить тему">
+                @(_isDarkTheme ? "☀️" : "🌙")
+            </button>
+        </div>
     </header>
 
     <main class="profile-container">
@@ -107,6 +113,7 @@
     private UserProfileDto? _profile;
     private List<LeaderboardEntryDto> _leaderboard = new();
     private bool _isLoading = true;
+    private bool _isDarkTheme;
 
     protected override async Task OnInitializedAsync()
     {
@@ -116,6 +123,13 @@
             Nav.NavigateTo("/login?returnUrl=/profile", replace: true);
             return;
         }
+
+        try
+        {
+            var t = await JS.InvokeAsync<string>("quizaluTheme.getCurrent");
+            _isDarkTheme = t == "dark";
+        }
+        catch { }
 
         try
         {
@@ -129,5 +143,15 @@
         {
             _isLoading = false;
         }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            var next = await JS.InvokeAsync<string>("quizaluTheme.toggle");
+            _isDarkTheme = next == "dark";
+        }
+        catch { }
     }
 }

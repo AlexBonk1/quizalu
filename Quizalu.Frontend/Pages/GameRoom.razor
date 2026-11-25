@@ -449,18 +449,6 @@
     private Guid _editCategoryId = Guid.Empty;
     private int _editRoundTime = 45;
     private int _editDifficulty = 0;
-    private bool _isReady;
-    private bool _isReconnecting;
-    private Guid? _currentQuestionId;
-    private int _currentVote;
-    private List<CategoryDto> _allCategories = new();
-
-    // Settings modal (owner in lobby)
-    private bool _showSettingsModal;
-    private string _editTitle = string.Empty;
-    private Guid _editCategoryId = Guid.Empty;
-    private int _editRoundTime = 45;
-    private int _editDifficulty = 0;
 
     // Game state
     private GamePhase _phase = GamePhase.Lobby;
