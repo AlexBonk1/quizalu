@@ -62,7 +62,8 @@ public class UpdateRoomSettingsSlice : IEndpoint
             new HashEntry("max_players", req.Options.MaxPlayers),
             new HashEntry("question_time_limit", req.Options.QuestionTimeLimit),
             new HashEntry("question_chunk_size", req.Options.QuestionChunkSize),
-            new HashEntry("is_finite", req.Options.FiniteQuestions)
+            new HashEntry("is_finite", req.Options.FiniteQuestions),
+            new HashEntry("difficulty", req.Options.Difficulty)
         };
 
         await redisDb.HashSetAsync(settingsKey, hashEntries);

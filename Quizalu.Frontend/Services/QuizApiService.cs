@@ -102,6 +102,75 @@ public class QuizApiService
         }
     }
 
+    public async Task<bool> UpdateRoomSettingsAsync(Guid gameId, CreateGameRequest req)
+    {
+        try
+        {
+            var resp = await _http.PutAsJsonAsync($"games/{gameId}/settings", new
+            {
+                GameId = gameId,
+                req.Title,
+                req.Options
+            });
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<bool> VoteQuestionAsync(Guid questionId, int voteValue)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync($"questions/{questionId}/vote", new { VoteValue = voteValue });
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<bool> SetQuestionStatusAsync(Guid questionId, string status)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync($"questions/{questionId}/status", new { Status = status });
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<List<LeaderboardEntryDto>> GetLeaderboardAsync()
+    {
+        try
+        {
+            var res = await _http.GetFromJsonAsync<List<LeaderboardEntryDto>>("leaderboard");
+            return res ?? new List<LeaderboardEntryDto>();
+        }
+        catch
+        {
+            return new List<LeaderboardEntryDto>();
+        }
+    }
+
+    public async Task<UserProfileDto?> GetMyProfileAsync()
+    {
+        try
+        {
+            return await _http.GetFromJsonAsync<UserProfileDto>("users/me/profile");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public async Task<List<AdminQuestionItem>> GetQuestionsAsync(Guid? categoryId = null)
     {
         try

@@ -55,7 +55,8 @@ public class CreateGameSlice : IEndpoint
             new HashEntry("owner_id", ownerId.ToString()),
             new HashEntry("is_finite", req.Options.FiniteQuestions),
             new HashEntry("question_time_limit", req.Options.QuestionTimeLimit),
-            new HashEntry("question_chunk_size", req.Options.QuestionChunkSize)
+            new HashEntry("question_chunk_size", req.Options.QuestionChunkSize),
+            new HashEntry("difficulty", req.Options.Difficulty)
         };
 
         var timeToLive = TimeSpan.FromHours(4); // Время жизни лобби в Redis

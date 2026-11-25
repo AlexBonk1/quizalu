@@ -165,6 +165,194 @@
     font-weight: 600;
 }
 
+.player-tag.disconnected {
+    background: var(--bg-subtle);
+    border-color: var(--border);
+    color: var(--text-muted);
+    opacity: 0.78;
+}
+
+.ready-dot {
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.reconn-tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    padding-left: 4px;
+    border-left: 1px solid var(--border-strong);
+}
+
+.kick-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 0 2px;
+    margin-left: 2px;
+}
+
+.kick-btn:hover {
+    color: var(--danger);
+}
+
+.lobby-actions-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.reconnect-banner {
+    background: var(--accent-soft);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 13px;
+    text-align: center;
+}
+
+.vote-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.vote-label {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.vote-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    border-radius: 8px;
+    padding: 3px 8px;
+    font-size: 13px;
+    cursor: pointer;
+    opacity: 0.72;
+    transition: all 0.15s ease;
+}
+
+.vote-btn:hover {
+    opacity: 1;
+    border-color: var(--border-strong);
+}
+
+.vote-btn.active {
+    opacity: 1;
+    background: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.vote-btn.active-down {
+    opacity: 1;
+    background: var(--danger-soft);
+    border-color: var(--danger);
+}
+
+.player-tag.disconnected {
+    background: var(--bg-subtle);
+    border-color: var(--border);
+    color: var(--text-muted);
+    opacity: 0.78;
+}
+
+.ready-dot {
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.reconn-tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    padding-left: 4px;
+    border-left: 1px solid var(--border-strong);
+}
+
+.kick-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 0 2px;
+    margin-left: 2px;
+}
+
+.kick-btn:hover {
+    color: var(--danger);
+}
+
+.lobby-actions-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.reconnect-banner {
+    background: var(--accent-soft);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 13px;
+    text-align: center;
+}
+
+.vote-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.vote-label {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.vote-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    border-radius: 8px;
+    padding: 3px 8px;
+    font-size: 13px;
+    cursor: pointer;
+    opacity: 0.72;
+    transition: all 0.15s ease;
+}
+
+.vote-btn:hover {
+    opacity: 1;
+    border-color: var(--border-strong);
+}
+
+.vote-btn.active {
+    opacity: 1;
+    background: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.vote-btn.active-down {
+    opacity: 1;
+    background: var(--danger-soft);
+    border-color: var(--danger);
+}
+
 .owner-dot {
     color: var(--accent);
     font-size: 12px;

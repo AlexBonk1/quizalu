@@ -171,7 +171,8 @@ public class GameHintBackgroundService : BackgroundService
                                     (int)totalQuestions,
                                     nextStartedAtMs,
                                     questionTimeLimit,
-                                    null), ct);
+                                    null,
+                                    nextQuestion.Id), ct);
                         }
                     }
                 }

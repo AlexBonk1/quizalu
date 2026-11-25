@@ -1,0 +1,133 @@
+@page "/profile"
+@inject AuthService Auth
+@inject QuizApiService Api
+@inject NavigationManager Nav
+
+<PageTitle>quizalu — Профиль и рейтинг</PageTitle>
+
+<div class="profile-page">
+    <header class="profile-topbar">
+        <div class="profile-topbar-left">
+            <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => Nav.NavigateTo("/rooms"))">
+                ← К комнатам
+            </button>
+            <span class="qz-logo" style="font-size: 20px;">quizalu</span>
+        </div>
+        <span class="qz-badge qz-badge-mint">Профиль и рейтинг</span>
+    </header>
+
+    <main class="profile-container">
+        @if (_isLoading)
+        {
+            <div class="qz-card" style="padding: 36px; text-align: center; color: var(--text-secondary);">
+                Загружаем статистику...
+            </div>
+        }
+        else
+        {
+            <section class="qz-card profile-hero">
+                <div>
+                    <div class="profile-name">@(_profile?.Username ?? _session.Username)</div>
+                    <div class="profile-email">@(_profile?.Email ?? _session.Email)</div>
+                </div>
+
+                <div class="profile-stats">
+                    <div class="stat-box">
+                        <div class="stat-val">@(_profile?.TotalScore ?? 0)</div>
+                        <div class="stat-lbl">Общий счёт</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-val">@(_profile?.MatchesPlayed ?? 0)</div>
+                        <div class="stat-lbl">Матчей</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-val">#@(_profile?.GlobalRank > 0 ? _profile.GlobalRank : "—")</div>
+                        <div class="stat-lbl">Место</div>
+                    </div>
+                </div>
+            </section>
+
+            <div class="profile-grid">
+                <section class="qz-card profile-section">
+                    <h2 class="section-h">Глобальный рейтинг</h2>
+                    @if (_leaderboard.Count == 0)
+                    {
+                        <div class="muted-note">Пока нет завершённых матчей.</div>
+                    }
+                    else
+                    {
+                        <div class="lb-list">
+                            @foreach (var row in _leaderboard)
+                            {
+                                var isMe = row.UserId == _session.UserId;
+                                <div class="lb-row @(isMe ? "me" : "")">
+                                    <div class="lb-left">
+                                        <span class="lb-rank">#@row.Rank</span>
+                                        <span class="lb-user">@row.Username</span>
+                                    </div>
+                                    <div class="lb-right">
+                                        <span class="lb-matches">@row.MatchesPlayed игр</span>
+                                        <span class="lb-score">@row.TotalScore</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+
+                <section class="qz-card profile-section">
+                    <h2 class="section-h">История матчей</h2>
+                    @if (_profile == null || _profile.RecentMatches.Count == 0)
+                    {
+                        <div class="muted-note">Сыграйте и завершите матч, чтобы увидеть историю.</div>
+                    }
+                    else
+                    {
+                        <div class="lb-list">
+                            @foreach (var m in _profile.RecentMatches)
+                            {
+                                <div class="lb-row">
+                                    <div class="lb-left">
+                                        <span class="qz-badge qz-badge-mint">#@m.Rank из @m.PlayersCount</span>
+                                        <span class="lb-matches">@m.PlayedAt.ToLocalTime().ToString("dd.MM HH:mm")</span>
+                                    </div>
+                                    <span class="lb-score">+@m.Score</span>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+            </div>
+        }
+    </main>
+</div>
+
+@code {
+    private UserSession _session = new();
+    private UserProfileDto? _profile;
+    private List<LeaderboardEntryDto> _leaderboard = new();
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _session = await Auth.GetSessionAsync();
+        if (!_session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login?returnUrl=/profile", replace: true);
+            return;
+        }
+
+        try
+        {
+            var pTask = Api.GetMyProfileAsync();
+            var lbTask = Api.GetLeaderboardAsync();
+            await Task.WhenAll(pTask, lbTask);
+            _profile = pTask.Result;
+            _leaderboard = lbTask.Result;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}

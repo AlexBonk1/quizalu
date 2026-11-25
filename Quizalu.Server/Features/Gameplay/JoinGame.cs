@@ -18,7 +18,8 @@ public class JoinGame
         int TotalQuestions = 10,
         long? StartedAtUnixMs = null,
         int TimeLimitSeconds = 45,
-        string? CurrentHint = null);
+        string? CurrentHint = null,
+        Guid? QuestionId = null);
     public class Handler
     {
         private readonly IDbConnectionService _db;
@@ -138,7 +139,8 @@ public class JoinGame
                         totalQuestions,
                         startedAtMs,
                         timeLimitSeconds,
-                        currentHint);
+                        currentHint,
+                        question.Id);
                 }
             }
 

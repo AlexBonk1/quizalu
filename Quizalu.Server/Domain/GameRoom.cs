@@ -19,6 +19,7 @@ public class RoomOptions
     public int HintTimeLimit => QuestionTimeLimit / 4;
     public int QuestionChunkSize { get; set; } = 1000;
     public Guid? CategoryId { get; set; } = null;
+    public int Difficulty { get; set; } = 0; // 0 = any, 1 = easy (1-3), 2 = medium (4-7), 3 = hard (8-10)
 }
 
 public class GameRoom

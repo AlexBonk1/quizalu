@@ -51,6 +51,7 @@ public class RoomOptionsDto
     public int QuestionTimeLimit { get; set; } = 45;
     public int QuestionChunkSize { get; set; } = 10;
     public Guid? CategoryId { get; set; }
+    public int Difficulty { get; set; } = 0; // 0 = Любая, 1 = Лёгкая, 2 = Средняя, 3 = Сложная
 }
 
 public class CreateGameRequest
@@ -104,6 +105,7 @@ public class PrivateRoomMeta
 public class QuestionDto
 {
     public Guid? Id { get; set; }
+    public Guid? QuestionId { get; set; }
     public int QuestionNumber { get; set; }
     public string Text { get; set; } = string.Empty;
     public string? Answer { get; set; }
@@ -111,6 +113,7 @@ public class QuestionDto
     public long? StartedAtUnixMs { get; set; }
     public int TimeLimitSeconds { get; set; } = 45;
     public string? CurrentHint { get; set; }
+    public Guid? ResolvedId => QuestionId ?? Id;
 }
 
 public class RoundEndedEventDto
@@ -135,8 +138,39 @@ public class AdminQuestionItem
     public string Text { get; set; } = string.Empty;
     public string Answer { get; set; } = string.Empty;
     public int Difficulty { get; set; } = 3;
+    public string Status { get; set; } = "approved";
+    public int Rating { get; set; }
     public bool IsEditing { get; set; }
     public bool IsNew { get; set; }
+}
+
+public class LeaderboardEntryDto
+{
+    public long Rank { get; set; }
+    public Guid UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public long TotalScore { get; set; }
+    public long MatchesPlayed { get; set; }
+}
+
+public class MatchHistoryItemDto
+{
+    public Guid MatchId { get; set; }
+    public DateTime PlayedAt { get; set; }
+    public int Score { get; set; }
+    public int Rank { get; set; }
+    public int PlayersCount { get; set; }
+}
+
+public class UserProfileDto
+{
+    public Guid UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public long TotalScore { get; set; }
+    public long MatchesPlayed { get; set; }
+    public long GlobalRank { get; set; }
+    public List<MatchHistoryItemDto> RecentMatches { get; set; } = new();
 }
 
 public class SaveQuestionRequest

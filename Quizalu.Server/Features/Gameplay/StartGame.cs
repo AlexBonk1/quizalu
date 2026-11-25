@@ -51,6 +51,7 @@ public class StartGame
             string categoryIdStr = string.Empty;
             string status = "Lobby";
             int chunkSizeFetched = 1000;
+            int difficulty = 0;
 
             foreach (var field in lobbyHash)
             {
@@ -70,6 +71,10 @@ public class StartGame
                 {
                     chunkSizeFetched = cs;
                 }
+                else if (field.Name == "difficulty" && field.Value.TryParse(out int diff))
+                {
+                    difficulty = diff;
+                }
             }
 
             if (!Guid.TryParse(ownerIdStr, out var ownerId) || ownerId != userId)
@@ -83,18 +88,30 @@ public class StartGame
             }
 
             using var connection = await _db.CreateConnectionAsync();
-            List<Question> allCategoryQuestions;
+            var sqlBuilder = "SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE status = 'approved'";
+            var dp = new DynamicParameters();
 
             if (Guid.TryParse(categoryIdStr, out var categoryId) && categoryId != Guid.Empty)
             {
-                const string sql = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE category_id = @CategoryId";
-                allCategoryQuestions = (await connection.QueryAsync<Question>(sql, new { CategoryId = categoryId })).ToList();
+                sqlBuilder += " AND category_id = @CategoryId";
+                dp.Add("CategoryId", categoryId);
             }
-            else
+
+            if (difficulty == 1)
+                sqlBuilder += " AND difficulty BETWEEN 1 AND 3";
+            else if (difficulty == 2)
+                sqlBuilder += " AND difficulty BETWEEN 4 AND 7";
+            else if (difficulty == 3)
+                sqlBuilder += " AND difficulty BETWEEN 8 AND 10";
+
+            var allCategoryQuestions = (await connection.QueryAsync<Question>(sqlBuilder, dp)).ToList();
+            if (!allCategoryQuestions.Any() && difficulty != 0)
             {
-                // Virtual "All Categories" mode: include questions from every category
-                const string sqlAll = @"SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions";
-                allCategoryQuestions = (await connection.QueryAsync<Question>(sqlAll)).ToList();
+                // Fallback without difficulty restriction if too narrow
+                var fallbackSql = Guid.TryParse(categoryIdStr, out var fbCat) && fbCat != Guid.Empty
+                    ? "SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE status = 'approved' AND category_id = @CategoryId"
+                    : "SELECT id, body AS text, main_answer AS answer, main_answer AS normalizedanswer FROM questions WHERE status = 'approved'";
+                allCategoryQuestions = (await connection.QueryAsync<Question>(fallbackSql, dp)).ToList();
             }
 
             var questionsList = allCategoryQuestions

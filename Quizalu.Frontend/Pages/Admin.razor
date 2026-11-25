@@ -116,9 +116,10 @@
                         <table class="qz-table">
                             <thead>
                                 <tr>
-                                    <th style="width: 19%;">Категория</th>
-                                    <th style="width: 43%;">Текст вопроса</th>
-                                    <th style="width: 22%;">Правильный ответ</th>
+                                    <th style="width: 15%;">Категория</th>
+                                    <th style="width: 37%;">Текст вопроса</th>
+                                    <th style="width: 18%;">Ответ</th>
+                                    <th style="width: 14%;">Статус / Рейтинг</th>
                                     <th style="width: 16%; text-align: right;">Действия</th>
                                 </tr>
                             </thead>
@@ -146,6 +147,9 @@
                                             <td>
                                                 <input class="qz-input table-input mono-input" @bind="q.Answer" placeholder="Ответ..." />
                                             </td>
+                                            <td>
+                                                <span class="qz-badge">@q.Status</span>
+                                            </td>
                                             <td style="text-align: right; white-space: nowrap;">
                                                 <button class="qz-btn qz-btn-primary qz-btn-sm" @onclick="@(() => SaveQuestionAsync(q))">
                                                     Сохранить
@@ -160,7 +164,19 @@
                                             <td><span class="qz-badge">@q.CategoryName</span></td>
                                             <td class="q-text-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Text</td>
                                             <td class="q-answer-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Answer</td>
+                                            <td style="white-space: nowrap;">
+                                                <span class="qz-badge @(q.Status == "approved" ? "qz-badge-mint" : q.Status == "rejected" ? "qz-badge-danger" : "")">@q.Status</span>
+                                                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); margin-left: 6px;">@(q.Rating >= 0 ? $"+{q.Rating}" : q.Rating.ToString())</span>
+                                            </td>
                                             <td style="text-align: right; white-space: nowrap;">
+                                                @if (q.Status != "approved")
+                                                {
+                                                    <button class="qz-btn qz-btn-ghost qz-btn-sm" style="color: var(--accent);" title="Одобрить" @onclick="@(() => SetQuestionStatusAsync(q, "approved"))">✓</button>
+                                                }
+                                                @if (q.Status != "rejected")
+                                                {
+                                                    <button class="qz-btn qz-btn-ghost qz-btn-sm" title="Отклонить" @onclick="@(() => SetQuestionStatusAsync(q, "rejected"))">⊘</button>
+                                                }
                                                 <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => q.IsEditing = true)">
                                                     Изменить
                                                 </button>
@@ -522,6 +538,20 @@
         {
             item.IsEditing = false;
             await LoadQuestionsAsync();
+        }
+    }
+
+    private async Task SetQuestionStatusAsync(AdminQuestionItem item, string status)
+    {
+        var ok = await Api.SetQuestionStatusAsync(item.Id, status);
+        if (ok)
+        {
+            item.Status = status;
+            ShowNotice($"Статус вопроса изменён на «{status}».");
+        }
+        else
+        {
+            ShowNotice("Не удалось обновить статус вопроса.", isError: true);
         }
     }
 

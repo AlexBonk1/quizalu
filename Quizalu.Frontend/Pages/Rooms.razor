@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject AuthService Auth
 @inject QuizApiService Api
+@inject IJSRuntime JS
 @inject NavigationManager Nav
 
 <PageTitle>quizalu — Комнаты</PageTitle>
@@ -40,14 +41,18 @@
                 }
             </div>
 
-            <div class="player-pill">
+            <button type="button" class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="ToggleThemeAsync" title="Переключить тему">
+                @(_isDarkTheme ? "☀️" : "🌙")
+            </button>
+
+            <button type="button" class="player-pill" style="border: none; cursor: pointer;" @onclick="@(() => Nav.NavigateTo("/profile"))" title="Профиль и рейтинг">
                 <span class="player-dot"></span>
                 <span class="player-name">@_session.Username</span>
                 @if (_session.IsGuest)
                 {
                     <span class="guest-tag">гость</span>
                 }
-            </div>
+            </button>
             <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="LogoutAsync">
                 Выйти
             </button>
@@ -187,6 +192,16 @@
                     </div>
                 </div>
 
+                <div class="qz-field">
+                    <label class="qz-label">Сложность вопросов</label>
+                    <div class="qz-segmented">
+                        <button type="button" class="qz-segmented-btn @(_difficulty == 0 ? "active" : "")" @onclick="@(() => _difficulty = 0)">Любая</button>
+                        <button type="button" class="qz-segmented-btn @(_difficulty == 1 ? "active" : "")" @onclick="@(() => _difficulty = 1)">Лёгкая</button>
+                        <button type="button" class="qz-segmented-btn @(_difficulty == 2 ? "active" : "")" @onclick="@(() => _difficulty = 2)">Средняя</button>
+                        <button type="button" class="qz-segmented-btn @(_difficulty == 3 ? "active" : "")" @onclick="@(() => _difficulty = 3)">Сложная</button>
+                    </div>
+                </div>
+
                 <div class="qz-field-grid">
                     <div class="qz-field">
                         <label class="qz-label" for="room-max">Игроков (макс.)</label>
@@ -195,6 +210,19 @@
                     <div class="qz-field">
                         <label class="qz-label" for="room-rounds">Раундов</label>
                         <input id="room-rounds" class="qz-input" type="number" min="3" max="50" @bind="_totalRounds" />
+                    </div>
+                </div>
+
+                <div class="qz-field">
+                    <div class="qz-switch-row">
+                        <div>
+                            <div style="font-weight: 600; font-size: 14px;">Бесконечная игра</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">Автоподгрузка новых чанков вопросов</div>
+                        </div>
+                        <button type="button"
+                                class="qz-switch @(!_finiteQuestions ? "active" : "")"
+                                @onclick="@(() => _finiteQuestions = !_finiteQuestions)"
+                                aria-label="Бесконечная игра"></button>
                     </div>
                 </div>
 
@@ -252,8 +280,11 @@
     private int _roundTimeSeconds = 45;
     private int _maxPlayers = 8;
     private int _totalRounds = 10;
+    private int _difficulty = 0;
+    private bool _finiteQuestions = true;
     private bool _isPrivate;
     private string _generatedCode = string.Empty;
+    private bool _isDarkTheme;
 
     protected override async Task OnInitializedAsync()
     {
@@ -263,6 +294,13 @@
             Nav.NavigateTo("/login", replace: true);
             return;
         }
+
+        try
+        {
+            var t = await JS.InvokeAsync<string>("quizaluTheme.getCurrent");
+            _isDarkTheme = t == "dark";
+        }
+        catch { }
 
         await LoadDataAsync();
 
@@ -371,7 +409,8 @@
                     MaxPlayers = Math.Clamp(_maxPlayers, 2, 20),
                     QuestionTimeLimit = _roundTimeSeconds,
                     QuestionChunkSize = Math.Clamp(_totalRounds, 3, 50),
-                    FiniteQuestions = true
+                    FiniteQuestions = _finiteQuestions,
+                    Difficulty = _difficulty
                 }
             };
 
@@ -448,6 +487,16 @@
     {
         await Auth.LogoutAsync();
         Nav.NavigateTo("/login", replace: true);
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            var next = await JS.InvokeAsync<string>("quizaluTheme.toggle");
+            _isDarkTheme = next == "dark";
+        }
+        catch { }
     }
 
     public void Dispose()

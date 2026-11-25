@@ -63,6 +63,13 @@
             </div>
         </header>
 
+        @if (_isReconnecting)
+        {
+            <div class="game-banner-wrap">
+                <div class="reconnect-banner">Связь прервана. Переподключение к комнате...</div>
+            </div>
+        }
+
         @if (!string.IsNullOrEmpty(_connectionError))
         {
             <div class="game-banner-wrap">
@@ -89,20 +96,48 @@
                 <div class="lobby-players">
                     @foreach (var p in _players)
                     {
-                        <span class="player-tag @(p.IsOwner ? "owner" : "")">
+                        var isMe = string.Equals(p.Id, _session.UserId.ToString(), StringComparison.OrdinalIgnoreCase);
+                        <span class="player-tag @(p.IsOwner ? "owner" : "") @(p.IsDisconnected ? "disconnected" : "")">
                             @p.Name
                             @if (p.IsOwner)
                             {
                                 <span class="owner-dot" title="Создатель комнаты">★</span>
+                            }
+                            @if (p.IsReady && !p.IsDisconnected)
+                            {
+                                <span class="ready-dot" title="Готов">✓</span>
+                            }
+                            @if (p.IsDisconnected)
+                            {
+                                <span class="reconn-tag">Переподключается</span>
+                            }
+                            @if (_isOwner && !isMe && Guid.TryParse(p.Id, out var targetUid))
+                            {
+                                <button type="button" class="kick-btn" title="Удалить из комнаты" @onclick="@(() => KickPlayerAsync(targetUid))">✕</button>
                             }
                         </span>
                     }
                 </div>
 
                 <div class="lobby-actions">
-                    <button class="qz-btn qz-btn-secondary" @onclick="CopyInviteLinkAsync">
-                        @(_copiedInvite ? "Ссылка скопирована ✓" : "Скопировать ссылку-приглашение")
-                    </button>
+                    <div class="lobby-actions-row">
+                        <button class="qz-btn @(_isReady ? "qz-btn-primary" : "qz-btn-secondary")"
+                                @onclick="ToggleReadyAsync"
+                                disabled="@(!_isConnected)">
+                            @(_isReady ? "Готов ✓" : "Не готов")
+                        </button>
+
+                        <button class="qz-btn qz-btn-secondary" @onclick="CopyInviteLinkAsync">
+                            @(_copiedInvite ? "Ссылка скопирована ✓" : "Скопировать ссылку")
+                        </button>
+
+                        @if (_isOwner)
+                        {
+                            <button class="qz-btn qz-btn-secondary" @onclick="OpenSettingsModal">
+                                Настройки
+                            </button>
+                        }
+                    </div>
 
                     @if (_isOwner)
                     {
@@ -180,6 +215,14 @@
                                  title="Подсказка на @(mark)% времени"></div>
                         }
                     </div>
+                    @if (_currentQuestionId.HasValue && _currentQuestionId.Value != Guid.Empty)
+                    {
+                        <div class="vote-bar">
+                            <span class="vote-label">Оценить вопрос:</span>
+                            <button type="button" class="vote-btn @(_currentVote == 1 ? "active" : "")" @onclick="@(() => VoteCurrentQuestionAsync(1))" title="Хороший вопрос">👍</button>
+                            <button type="button" class="vote-btn @(_currentVote == -1 ? "active-down" : "")" @onclick="@(() => VoteCurrentQuestionAsync(-1))" title="Плохой вопрос">👎</button>
+                        </div>
+                    }
                 </div>
             </div>
         }
@@ -297,6 +340,61 @@
     </aside>
 </div>
 
+@if (_showSettingsModal)
+{
+    <div class="qz-modal-backdrop" @onclick="@(() => _showSettingsModal = false)">
+        <div class="qz-modal" @onclick:stopPropagation="true">
+            <div class="qz-modal-header">
+                <h2 class="qz-modal-title">Настройки комнаты</h2>
+                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => _showSettingsModal = false)">✕</button>
+            </div>
+
+            <form @onsubmit="SaveRoomSettingsAsync" @onsubmit:preventDefault>
+                <div class="qz-field">
+                    <label class="qz-label">Название комнаты</label>
+                    <input class="qz-input" @bind="_editTitle" required />
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label">Пакет вопросов</label>
+                    <select class="qz-select" @bind="_editCategoryId">
+                        <option value="@Guid.Empty">Все категории</option>
+                        @foreach (var cat in _allCategories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label">Время на раунд</label>
+                    <div class="qz-segmented">
+                        @foreach (var sec in new[] { 30, 45, 60 })
+                        {
+                            <button type="button" class="qz-segmented-btn @(_editRoundTime == sec ? "active" : "")" @onclick="@(() => _editRoundTime = sec)">@sec сек</button>
+                        }
+                    </div>
+                </div>
+
+                <div class="qz-field">
+                    <label class="qz-label">Сложность</label>
+                    <div class="qz-segmented">
+                        <button type="button" class="qz-segmented-btn @(_editDifficulty == 0 ? "active" : "")" @onclick="@(() => _editDifficulty = 0)">Любая</button>
+                        <button type="button" class="qz-segmented-btn @(_editDifficulty == 1 ? "active" : "")" @onclick="@(() => _editDifficulty = 1)">Лёгкая</button>
+                        <button type="button" class="qz-segmented-btn @(_editDifficulty == 2 ? "active" : "")" @onclick="@(() => _editDifficulty = 2)">Средняя</button>
+                        <button type="button" class="qz-segmented-btn @(_editDifficulty == 3 ? "active" : "")" @onclick="@(() => _editDifficulty = 3)">Сложная</button>
+                    </div>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+                    <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _showSettingsModal = false)">Отмена</button>
+                    <button type="submit" class="qz-btn qz-btn-primary">Сохранить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
 @code {
     [Parameter] public Guid GameId { get; set; }
 
@@ -311,6 +409,8 @@
         public string Name { get; set; } = string.Empty;
         public int Score { get; set; }
         public bool IsOwner { get; set; }
+        public bool IsReady { get; set; }
+        public bool IsDisconnected { get; set; }
     }
 
     private class FloatingThought
@@ -337,6 +437,30 @@
     private bool _isOwner => _session.UserId != Guid.Empty && _ownerId == _session.UserId;
     private bool _copiedInvite;
     private bool _isStarting;
+    private bool _isReady;
+    private bool _isReconnecting;
+    private Guid? _currentQuestionId;
+    private int _currentVote;
+    private List<CategoryDto> _allCategories = new();
+
+    // Settings modal (owner in lobby)
+    private bool _showSettingsModal;
+    private string _editTitle = string.Empty;
+    private Guid _editCategoryId = Guid.Empty;
+    private int _editRoundTime = 45;
+    private int _editDifficulty = 0;
+    private bool _isReady;
+    private bool _isReconnecting;
+    private Guid? _currentQuestionId;
+    private int _currentVote;
+    private List<CategoryDto> _allCategories = new();
+
+    // Settings modal (owner in lobby)
+    private bool _showSettingsModal;
+    private string _editTitle = string.Empty;
+    private Guid _editCategoryId = Guid.Empty;
+    private int _editRoundTime = 45;
+    private int _editDifficulty = 0;
 
     // Game state
     private GamePhase _phase = GamePhase.Lobby;
@@ -407,6 +531,7 @@
     {
         var details = await Api.GetGameByIdAsync(GameId);
         var categories = await Api.GetCategoriesAsync();
+        _allCategories = categories;
         var meta = await Api.GetRoomMetaAsync(GameId);
 
         if (meta != null)
@@ -479,8 +604,36 @@
                 {
                     options.AccessTokenProvider = () => Task.FromResult<string?>(token?.Trim().Trim('"'));
                 })
-                .WithAutomaticReconnect()
+                .WithAutomaticReconnect([
+                    TimeSpan.Zero,
+                    TimeSpan.FromSeconds(2),
+                    TimeSpan.FromSeconds(5),
+                    TimeSpan.FromSeconds(10),
+                    TimeSpan.FromSeconds(20)
+                ])
                 .Build();
+
+            _hub.Reconnecting += _ =>
+            {
+                _isReconnecting = true;
+                InvokeAsync(StateHasChanged);
+                return Task.CompletedTask;
+            };
+
+            _hub.Reconnected += async _ =>
+            {
+                _isReconnecting = false;
+                try
+                {
+                    var q = await _hub.InvokeAsync<QuestionDto?>("JoinGame", GameId);
+                    if (q != null && !string.IsNullOrWhiteSpace(q.Text))
+                    {
+                        await InvokeAsync(() => { StartRound(q); StateHasChanged(); });
+                    }
+                }
+                catch { }
+                await InvokeAsync(StateHasChanged);
+            };
 
             RegisterHubHandlers();
 
@@ -538,6 +691,114 @@
             await InvokeAsync(() =>
             {
                 AddChat("", "Игрок покинул комнату", ChatKind.System);
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid>("PlayerDisconnected", async (uid) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid.ToString(), StringComparison.OrdinalIgnoreCase));
+                if (p != null)
+                {
+                    p.IsDisconnected = true;
+                    AddChat("", $"{p.Name} переподключается...", ChatKind.System);
+                }
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid>("PlayerReconnected", async (uid) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid.ToString(), StringComparison.OrdinalIgnoreCase));
+                if (p != null)
+                {
+                    p.IsDisconnected = false;
+                }
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<JsonElement>("PlayerReadyChanged", async (payload) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var uid = payload.TryGetProperty("userId", out var u) ? u.ToString() : string.Empty;
+                var ready = payload.TryGetProperty("isReady", out var r) && r.GetBoolean();
+                var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid, StringComparison.OrdinalIgnoreCase));
+                if (p != null) p.IsReady = ready;
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid>("UserKicked", async (targetUid) =>
+        {
+            await InvokeAsync(() =>
+            {
+                if (targetUid == _session.UserId)
+                {
+                    Nav.NavigateTo("/rooms", replace: true);
+                    return;
+                }
+                _players.RemoveAll(x => string.Equals(x.Id, targetUid.ToString(), StringComparison.OrdinalIgnoreCase));
+                AddChat("", "Игрок был исключён из комнаты", ChatKind.System);
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid>("PlayerDisconnected", async (uid) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid.ToString(), StringComparison.OrdinalIgnoreCase));
+                if (p != null)
+                {
+                    p.IsDisconnected = true;
+                    AddChat("", $"{p.Name} переподключается...", ChatKind.System);
+                }
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid>("PlayerReconnected", async (uid) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid.ToString(), StringComparison.OrdinalIgnoreCase));
+                if (p != null)
+                {
+                    p.IsDisconnected = false;
+                }
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<JsonElement>("PlayerReadyChanged", async (payload) =>
+        {
+            await InvokeAsync(() =>
+            {
+                var uid = payload.TryGetProperty("userId", out var u) ? u.ToString() : string.Empty;
+                var ready = payload.TryGetProperty("isReady", out var r) && r.GetBoolean();
+                var p = _players.FirstOrDefault(x => string.Equals(x.Id, uid, StringComparison.OrdinalIgnoreCase));
+                if (p != null) p.IsReady = ready;
+                StateHasChanged();
+            });
+        });
+
+        _hub.On<Guid>("UserKicked", async (targetUid) =>
+        {
+            await InvokeAsync(() =>
+            {
+                if (targetUid == _session.UserId)
+                {
+                    Nav.NavigateTo("/rooms", replace: true);
+                    return;
+                }
+                _players.RemoveAll(x => string.Equals(x.Id, targetUid.ToString(), StringComparison.OrdinalIgnoreCase));
+                AddChat("", "Игрок был исключён из комнаты", ChatKind.System);
                 StateHasChanged();
             });
         });
@@ -720,6 +981,8 @@
         }
 
         _currentQuestionText = question.Text;
+        _currentQuestionId = question.ResolvedId;
+        _currentVote = 0;
         _phase = GamePhase.Playing;
 
         if (question.StartedAtUnixMs.HasValue && question.StartedAtUnixMs.Value > 0)
@@ -931,6 +1194,77 @@
         {
             _connectionError = "Не удалось удалить комнату.";
         }
+    }
+
+    private async Task ToggleReadyAsync()
+    {
+        if (_hub is null || !_isConnected) return;
+        _isReady = !_isReady;
+        try
+        {
+            await _hub.InvokeAsync("ToggleReady", GameId, _isReady);
+        }
+        catch { }
+    }
+
+    private async Task KickPlayerAsync(Guid targetUserId)
+    {
+        if (_hub is null || !_isConnected || !_isOwner) return;
+        try
+        {
+            await _hub.InvokeAsync("KickUser", GameId, targetUserId);
+        }
+        catch (Exception ex)
+        {
+            _connectionError = ex.Message;
+        }
+    }
+
+    private void OpenSettingsModal()
+    {
+        _editTitle = _roomTitle;
+        _editRoundTime = _roundTimeSeconds;
+        _showSettingsModal = true;
+    }
+
+    private async Task SaveRoomSettingsAsync()
+    {
+        var req = new CreateGameRequest
+        {
+            Title = _editTitle.Trim(),
+            Options = new RoomOptionsDto
+            {
+                CategoryId = _editCategoryId == Guid.Empty ? null : _editCategoryId,
+                QuestionTimeLimit = _editRoundTime,
+                Difficulty = _editDifficulty,
+                MaxPlayers = 10,
+                QuestionChunkSize = _totalRounds,
+                FiniteQuestions = true
+            }
+        };
+
+        var ok = await Api.UpdateRoomSettingsAsync(GameId, req);
+        if (ok)
+        {
+            _roomTitle = req.Title;
+            _roundTimeSeconds = _editRoundTime;
+            _categoryName = _editCategoryId == Guid.Empty
+                ? "Все категории"
+                : _allCategories.FirstOrDefault(c => c.Id == _editCategoryId)?.Name ?? "Все категории";
+            _showSettingsModal = false;
+            AddChat("", "Настройки комнаты обновлены", ChatKind.System);
+        }
+        else
+        {
+            _connectionError = "Не удалось обновить настройки комнаты.";
+        }
+    }
+
+    private async Task VoteCurrentQuestionAsync(int vote)
+    {
+        if (!_currentQuestionId.HasValue || _currentQuestionId.Value == Guid.Empty) return;
+        _currentVote = vote;
+        await Api.VoteQuestionAsync(_currentQuestionId.Value, vote);
     }
 
     private async Task CopyInviteLinkAsync()

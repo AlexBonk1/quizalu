@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -10,6 +11,7 @@ namespace Quizalu.Server.Features.Gameplay;
 public class GameHub : Hub
 {
     private readonly IServiceProvider _serviceProvider;
+    private static readonly ConcurrentDictionary<string, (Guid GameId, Guid UserId)> ConnectionRooms = new();
 
     public GameHub(IServiceProvider serviceProvider)
     {
@@ -18,32 +20,42 @@ public class GameHub : Hub
 
     private Guid GetUserId()
     {
-        var userIdStr = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value 
+        var userIdStr = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
                         ?? Context.User?.FindFirst("sub")?.Value;
-        if(string.IsNullOrEmpty(userIdStr))
+        if (string.IsNullOrEmpty(userIdStr))
         {
             throw new InvalidOperationException("User ID not found in claims.");
         }
         return Guid.Parse(userIdStr);
     }
 
-        public async Task<JoinGame.QuestionDto?> JoinGame(Guid gameId)
+    public async Task<JoinGame.QuestionDto?> JoinGame(Guid gameId)
     {
         var handler = _serviceProvider.GetRequiredService<JoinGame.Handler>();
         var userId = GetUserId();
         var result = await handler.HandleAsync(new JoinGame.Request(gameId), userId, Context.ConnectionAborted);
         result.ThrowIfError();
 
+        ConnectionRooms[Context.ConnectionId] = (gameId, userId);
+
         await Groups.AddToGroupAsync(Context.ConnectionId, gameId.ToString(), Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("UserJoined", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
+        await Clients.Group(gameId.ToString()).SendAsync("PlayerReconnected", userId, cancellationToken: Context.ConnectionAborted);
 
         return result.Value;
     }
 
     public async Task LeaveGame(Guid gameId)
     {
+        ConnectionRooms.TryRemove(Context.ConnectionId, out _);
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, gameId.ToString(), Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("UserLeft", Context.ConnectionId, cancellationToken: Context.ConnectionAborted);
+    }
+
+    public async Task ToggleReady(Guid gameId, bool isReady)
+    {
+        var userId = GetUserId();
+        await Clients.Group(gameId.ToString()).SendAsync("PlayerReadyChanged", new { UserId = userId, IsReady = isReady }, cancellationToken: Context.ConnectionAborted);
     }
 
     public async Task StartGame(Guid gameId)
@@ -63,7 +75,7 @@ public class GameHub : Hub
         long startedAt = dict.TryGetValue("question_started_at", out var sa) && long.TryParse(sa, out var saVal) ? saVal : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         var q = resp.Value;
-        var questionDto = new JoinGame.QuestionDto(1, q.Text, null, totalQ, startedAt, timeLimit, null);
+        var questionDto = new JoinGame.QuestionDto(1, q.Text, null, totalQ, startedAt, timeLimit, null, q.Id);
 
         await Clients.Group(gameId.ToString()).SendAsync("QuestionReceived", questionDto, cancellationToken: Context.ConnectionAborted);
         await Clients.Group(gameId.ToString()).SendAsync("GameStarted", cancellationToken: Context.ConnectionAborted);
@@ -94,5 +106,15 @@ public class GameHub : Hub
         var result = await handler.HandleAsync(new KickUser.Request(gameId, targetUserId), userId, Context.ConnectionAborted);
         result.ThrowIfError();
         await Clients.Group(gameId.ToString()).SendAsync("UserKicked", targetUserId, cancellationToken: Context.ConnectionAborted);
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (ConnectionRooms.TryRemove(Context.ConnectionId, out var info))
+        {
+            await Clients.Group(info.GameId.ToString()).SendAsync("PlayerDisconnected", info.UserId);
+        }
+
+        await base.OnDisconnectedAsync(exception);
     }
 }

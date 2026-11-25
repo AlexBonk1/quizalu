@@ -180,7 +180,8 @@ public class SubmitAnswer
                         (int)totalQuestions,
                         nextStartedAtMs,
                         timeLimitSeconds,
-                        null), ct);
+                        null,
+                        nextQuestion.Id), ct);
             }
             else if (status == "Finished")
             {

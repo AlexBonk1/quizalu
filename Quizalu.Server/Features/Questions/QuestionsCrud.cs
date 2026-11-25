@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Dapper;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -16,37 +17,45 @@ public class QuestionsCrud : IEndpoint
         public string Text { get; init; } = string.Empty;
         public string Answer { get; init; } = string.Empty;
         public int Difficulty { get; init; } = 3;
+        public string Status { get; init; } = "approved";
+        public int Rating { get; init; }
     }
 
     public record SaveQuestionRequest(Guid CategoryId, string Text, string Answer, int Difficulty = 3);
     public record ImportQuestionsRequest(List<SaveQuestionRequest> Items);
+    public record UpdateStatusRequest(string Status);
+    public record VoteRequest(int VoteValue);
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/questions", async (Guid? categoryId, IDbConnectionService db) =>
+        app.MapGet("/api/questions", async (Guid? categoryId, string? status, IDbConnectionService db) =>
         {
             using var conn = await db.CreateConnectionAsync();
-            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
-            {
-                const string sqlByCat = @"
-                    SELECT q.id AS Id, q.category_id AS CategoryId, c.name AS CategoryName,
-                           q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty
-                    FROM questions q
-                    JOIN categories c ON c.id = q.category_id
-                    WHERE q.category_id = @CategoryId
-                    ORDER BY q.id DESC";
-                var rows = (await conn.QueryAsync<QuestionRowDto>(sqlByCat, new { CategoryId = categoryId.Value })).ToList();
-                return Results.Ok(rows);
-            }
-
-            const string sqlAll = @"
+            var sql = @"
                 SELECT q.id AS Id, q.category_id AS CategoryId, c.name AS CategoryName,
-                       q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty
+                       q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty,
+                       q.status::text AS Status,
+                       COALESCE((SELECT SUM(v.vote_value) FROM question_votes v WHERE v.question_id = q.id), 0) AS Rating
                 FROM questions q
                 JOIN categories c ON c.id = q.category_id
-                ORDER BY q.id DESC";
-            var allRows = (await conn.QueryAsync<QuestionRowDto>(sqlAll)).ToList();
-            return Results.Ok(allRows);
+                WHERE 1=1";
+            var param = new DynamicParameters();
+
+            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
+            {
+                sql += " AND q.category_id = @CategoryId";
+                param.Add("CategoryId", categoryId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                sql += " AND q.status::text = @Status";
+                param.Add("Status", status.Trim().ToLowerInvariant());
+            }
+
+            sql += " ORDER BY q.id DESC";
+            var rows = (await conn.QueryAsync<QuestionRowDto>(sql, param)).ToList();
+            return Results.Ok(rows);
         })
         .RequireAuthorization(policy => policy.RequireRole("admin"))
         .WithTags("Questions");
@@ -71,7 +80,8 @@ public class QuestionsCrud : IEndpoint
 
             const string fetchSql = @"
                 SELECT q.id AS Id, q.category_id AS CategoryId, c.name AS CategoryName,
-                       q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty
+                       q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty,
+                       q.status::text AS Status, 0 AS Rating
                 FROM questions q
                 JOIN categories c ON c.id = q.category_id
                 WHERE q.id = @Id";
@@ -105,7 +115,9 @@ public class QuestionsCrud : IEndpoint
 
             const string fetchSql = @"
                 SELECT q.id AS Id, q.category_id AS CategoryId, c.name AS CategoryName,
-                       q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty
+                       q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty,
+                       q.status::text AS Status,
+                       COALESCE((SELECT SUM(v.vote_value) FROM question_votes v WHERE v.question_id = q.id), 0) AS Rating
                 FROM questions q
                 JOIN categories c ON c.id = q.category_id
                 WHERE q.id = @Id";
@@ -113,6 +125,56 @@ public class QuestionsCrud : IEndpoint
             return Results.Ok(updated);
         })
         .RequireAuthorization(policy => policy.RequireRole("admin"))
+        .WithTags("Questions");
+
+        app.MapPost("/api/questions/{id:guid}/status", async (Guid id, UpdateStatusRequest req, IDbConnectionService db) =>
+        {
+            var normalized = req.Status?.Trim().ToLowerInvariant();
+            if (normalized is not ("approved" or "review" or "rejected"))
+                return Results.BadRequest(new { message = "Допустимые статусы: approved, review, rejected." });
+
+            using var conn = await db.CreateConnectionAsync();
+            var affected = await conn.ExecuteAsync(
+                "UPDATE questions SET status = @Status::review_status WHERE id = @Id",
+                new { Id = id, Status = normalized });
+
+            return affected == 0 ? Results.NotFound() : Results.Ok(new { id, status = normalized });
+        })
+        .RequireAuthorization(policy => policy.RequireRole("admin"))
+        .WithTags("Questions");
+
+        app.MapPost("/api/questions/{id:guid}/vote", async (Guid id, VoteRequest req, ClaimsPrincipal user, IDbConnectionService db) =>
+        {
+            if (req.VoteValue is not (1 or -1))
+                return Results.BadRequest(new { message = "Оценка должна быть 1 или -1." });
+
+            var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.FindFirst("sub")?.Value;
+            if (!Guid.TryParse(userIdStr, out var userId))
+                return Results.Unauthorized();
+
+            using var conn = await db.CreateConnectionAsync();
+            const string upsertSql = @"
+                INSERT INTO question_votes (user_id, question_id, vote_value)
+                VALUES (@UserId, @QuestionId, @VoteValue)
+                ON CONFLICT (user_id, question_id)
+                DO UPDATE SET vote_value = EXCLUDED.vote_value, created_at = CURRENT_TIMESTAMP";
+            await conn.ExecuteAsync(upsertSql, new { UserId = userId, QuestionId = id, req.VoteValue });
+
+            var totalRating = await conn.ExecuteScalarAsync<int>(
+                "SELECT COALESCE(SUM(vote_value), 0) FROM question_votes WHERE question_id = @QuestionId",
+                new { QuestionId = id });
+
+            // Auto-send to moderation if rating drops below threshold (-15)
+            if (totalRating <= -15)
+            {
+                await conn.ExecuteAsync(
+                    "UPDATE questions SET status = 'review'::review_status WHERE id = @QuestionId",
+                    new { QuestionId = id });
+            }
+
+            return Results.Ok(new { questionId = id, rating = totalRating });
+        })
+        .RequireAuthorization()
         .WithTags("Questions");
 
         app.MapDelete("/api/questions/{id:guid}", async (Guid id, IDbConnectionService db) =>

@@ -94,3 +94,47 @@ window.quizaluUi = {
         }
     }
 };
+
+window.quizaluTheme = (() => {
+    const STORAGE_KEY = "quizalu_theme";
+
+    function apply(theme) {
+        if (theme === "dark") {
+            document.documentElement.setAttribute("data-theme", "dark");
+        } else {
+            document.documentElement.removeAttribute("data-theme");
+        }
+    }
+
+    function detectInitial() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved === "dark" || saved === "light") {
+            apply(saved);
+            return saved;
+        }
+        const tgScheme = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.colorScheme;
+        if (tgScheme === "dark" || tgScheme === "light") {
+            apply(tgScheme);
+            return tgScheme;
+        }
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const initial = prefersDark ? "dark" : "light";
+        apply(initial);
+        return initial;
+    }
+
+    function toggle() {
+        const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+        const next = current === "dark" ? "light" : "dark";
+        localStorage.setItem(STORAGE_KEY, next);
+        apply(next);
+        return next;
+    }
+
+    function getCurrent() {
+        return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    }
+
+    detectInitial();
+    return { toggle, getCurrent };
+})();
