@@ -396,8 +396,7 @@
                        value="@_answerInput"
                        @oninput="OnChatInputChanged"
                        @onkeydown="OnChatKeyDown"
-                       autocomplete="off"
-                       autofocus />
+                       autocomplete="off" />
             </form>
         </div>
     </aside>
@@ -620,7 +619,8 @@
             try
             {
                 await JS.InvokeVoidAsync("quizaluUi.bindMinecraftSlashKeys", "answer-input");
-                await JS.InvokeVoidAsync("quizaluUi.focusElement", "answer-input");
+                await JS.InvokeVoidAsync("quizaluUi.bindMobileInputFocus", "answer-input", ".game-layout");
+                await JS.InvokeVoidAsync("quizaluUi.focusElement", "answer-input", true);
             }
             catch { }
         }

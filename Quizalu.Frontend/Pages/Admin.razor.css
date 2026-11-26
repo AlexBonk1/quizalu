@@ -66,7 +66,7 @@
     padding: 10px 16px;
     border-radius: var(--radius-md);
     background: var(--accent-soft);
-    color: #2E7D63;
+    color: var(--accent-text);
     font-size: 13px;
     font-weight: 600;
 }
@@ -206,7 +206,7 @@
 }
 
 .qz-table tbody tr:hover {
-    background: rgba(242, 247, 244, 0.65);
+    background: var(--bg-subtle);
 }
 
 .q-text-cell {
@@ -218,7 +218,7 @@
     font-family: var(--font-mono);
     font-size: 13px;
     font-weight: 600;
-    color: #2E7D63;
+    color: var(--accent-text);
     cursor: text;
 }
 
@@ -285,7 +285,7 @@
 
 .rating-pill.pos {
     background: var(--accent-soft);
-    color: #24805E;
+    color: var(--accent-text);
 }
 
 .rating-pill.neg {

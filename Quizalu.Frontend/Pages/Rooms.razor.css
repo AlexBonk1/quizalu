@@ -40,18 +40,19 @@
     padding: 7px 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    background: var(--bg-main);
+    background: var(--bg-input);
+    color: var(--text-primary);
     font-family: var(--font-mono);
     font-size: 13px;
     letter-spacing: 0.08em;
     text-align: center;
     outline: none;
-    transition: border-color 0.15s ease;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .code-join-input:focus {
     border-color: var(--accent);
-    background: #FFFFFF;
+    background: var(--bg-input-focus);
 }
 
 .player-pill {
@@ -242,7 +243,7 @@
     padding: 10px 14px;
     border-radius: var(--radius-sm);
     background: var(--accent-soft);
-    color: #2E7D63;
+    color: var(--accent-text);
     display: flex;
     align-items: center;
     justify-content: space-between;
