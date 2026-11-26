@@ -25,9 +25,9 @@ public class DeleteCategory : IEndpoint
     const string sqlDelete = @"DELETE FROM categories WHERE id = @Id";
 
     public async Task<ErrorOr<Deleted>> Handle(
-        Request req, 
-        IValidator<Request> validator, 
-        IDbConnectionService connectionService, 
+        Request req,
+        IValidator<Request> validator,
+        IDbConnectionService connectionService,
         CancellationToken ct)
     {
         using var conn = await connectionService.CreateConnectionAsync();

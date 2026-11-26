@@ -2,6 +2,7 @@
 @using System.Text.Json
 @inject AuthService Auth
 @inject QuizApiService Api
+@inject IJSRuntime JS
 @inject NavigationManager Nav
 
 <PageTitle>quizalu — Админ-панель</PageTitle>
@@ -16,14 +17,19 @@
             <span class="qz-badge qz-badge-mint">Админ-панель</span>
         </div>
 
-        <div class="admin-tabs">
-            <button class="admin-tab @(_activeTab == "packs" ? "active" : "")"
-                    @onclick="@(() => _activeTab = "packs")">
-                Пакеты вопросов
-            </button>
-            <button class="admin-tab @(_activeTab == "users" ? "active" : "")"
-                    @onclick="@(() => _activeTab = "users")">
-                Пользователи
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="admin-tabs">
+                <button class="admin-tab @(_activeTab == "packs" ? "active" : "")"
+                        @onclick="@(() => _activeTab = "packs")">
+                    Пакеты вопросов
+                </button>
+                <button class="admin-tab @(_activeTab == "users" ? "active" : "")"
+                        @onclick="@(() => _activeTab = "users")">
+                    Пользователи
+                </button>
+            </div>
+            <button type="button" class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="ToggleThemeAsync" title="Переключить тему">
+                @(_isDarkTheme ? "☀️" : "🌙")
             </button>
         </div>
     </header>
@@ -84,11 +90,30 @@
                 <div class="admin-section-header">
                     <div>
                         <h2 class="admin-section-title">
-                            @(SelectedCategoryTitle) (@_questions.Count)
+                            @(SelectedCategoryTitle) (@_totalQuestionsCount)
                         </h2>
-                        <p class="admin-section-sub">Все изменения сохраняются напрямую в базу данных</p>
+                        <p class="admin-section-sub">Загружается только текущая страница; поиск сканирует всю базу</p>
                     </div>
                     <div class="admin-actions-row">
+                        <div class="search-box">
+                            <input class="qz-input search-input"
+                                   placeholder="Поиск по вопросам и ответам..."
+                                   value="@_questionSearch"
+                                   @oninput="OnQuestionSearchInput" />
+                            @if (!string.IsNullOrWhiteSpace(_questionSearch))
+                            {
+                                <button type="button" class="search-clear" title="Очистить" @onclick="ClearQuestionSearchAsync">✕</button>
+                            }
+                        </div>
+                        <div class="page-size-box">
+                            <span style="font-size: 12px; color: var(--text-secondary);">На странице:</span>
+                            <select class="qz-select page-size-select" @onchange="OnPageSizeChangedAsync">
+                                @foreach (var sz in _pageSizeOptions)
+                                {
+                                    <option value="@sz" selected="@(_pageSize == sz)">@sz</option>
+                                }
+                            </select>
+                        </div>
                         <button class="qz-btn qz-btn-secondary qz-btn-sm" @onclick="OpenImportModal">
                             Импорт из CSV/JSON
                         </button>
@@ -116,14 +141,12 @@
                         <table class="qz-table">
                             <thead>
                                 <tr>
-                                    <th style="width: 19%;">Категория</th>
-                                    <th style="width: 43%;">Текст вопроса</th>
-                                    <th style="width: 22%;">Правильный ответ</th>
-                                    <th style="width: 15%;">Категория</th>
-                                    <th style="width: 37%;">Текст вопроса</th>
-                                    <th style="width: 18%;">Ответ</th>
-                                    <th style="width: 14%;">Статус / Рейтинг</th>
-                                    <th style="width: 16%; text-align: right;">Действия</th>
+                                    <th style="width: 14%;">Категория</th>
+                                    <th style="width: 32%;">Текст вопроса</th>
+                                    <th style="width: 17%;">Ответ</th>
+                                    <th style="width: 9%;">Сложн.</th>
+                                    <th style="width: 13%;">Статус / Рейтинг</th>
+                                    <th style="width: 15%; text-align: right;">Действия</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -151,6 +174,15 @@
                                                 <input class="qz-input table-input mono-input" @bind="q.Answer" placeholder="Ответ..." />
                                             </td>
                                             <td>
+                                                <input class="qz-input table-input mono-input"
+                                                       type="number"
+                                                       min="1"
+                                                       max="10"
+                                                       style="width: 68px; text-align: center;"
+                                                       @bind="q.Difficulty"
+                                                       title="Сложность от 1 до 10" />
+                                            </td>
+                                            <td>
                                                 <span class="qz-badge">@q.Status</span>
                                             </td>
                                             <td style="text-align: right; white-space: nowrap;">
@@ -168,8 +200,13 @@
                                             <td class="q-text-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Text</td>
                                             <td class="q-answer-cell" @ondblclick="@(() => q.IsEditing = true)">@q.Answer</td>
                                             <td style="white-space: nowrap;">
+                                                <span class="qz-badge" style="font-family: var(--font-mono);">@q.Difficulty / 10</span>
+                                            </td>
+                                            <td style="white-space: nowrap;">
                                                 <span class="qz-badge @(q.Status == "approved" ? "qz-badge-mint" : q.Status == "rejected" ? "qz-badge-danger" : "")">@q.Status</span>
-                                                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); margin-left: 6px;">@(q.Rating >= 0 ? $"+{q.Rating}" : q.Rating.ToString())</span>
+                                                <span class="rating-pill @(q.Rating > 0 ? "pos" : q.Rating < 0 ? "neg" : "zero")">
+                                                    @(q.Rating > 0 ? $"+{q.Rating}" : q.Rating.ToString())
+                                                </span>
                                             </td>
                                             <td style="text-align: right; white-space: nowrap;">
                                                 @if (q.Status != "approved")
@@ -193,6 +230,45 @@
                             </tbody>
                         </table>
                     </div>
+
+                    @if (_totalQuestionsCount > 0)
+                    {
+                        <div class="pagination-bar">
+                            <span class="pagination-info">
+                                Показано @PageStartIndex–@PageEndIndex из @_totalQuestionsCount
+                            </span>
+                            <div class="pagination-controls">
+                                <button class="qz-btn qz-btn-secondary qz-btn-sm"
+                                        disabled="@(_currentPage <= 1 || _isLoadingQuestions)"
+                                        @onclick="@(() => GoToPageAsync(_currentPage - 1))">
+                                    ← Назад
+                                </button>
+
+                                @for (int p = 1; p <= TotalPages; p++)
+                                {
+                                    var pageNum = p;
+                                    @if (TotalPages <= 7 || pageNum == 1 || pageNum == TotalPages || Math.Abs(pageNum - _currentPage) <= 1)
+                                    {
+                                        <button class="qz-btn @(pageNum == _currentPage ? "qz-btn-primary" : "qz-btn-ghost") qz-btn-sm"
+                                                disabled="@_isLoadingQuestions"
+                                                @onclick="@(() => GoToPageAsync(pageNum))">
+                                            @pageNum
+                                        </button>
+                                    }
+                                    else if (pageNum == _currentPage - 2 || pageNum == _currentPage + 2)
+                                    {
+                                        <span style="color: var(--text-muted); padding: 0 4px;">…</span>
+                                    }
+                                }
+
+                                <button class="qz-btn qz-btn-secondary qz-btn-sm"
+                                        disabled="@(_currentPage >= TotalPages || _isLoadingQuestions)"
+                                        @onclick="@(() => GoToPageAsync(_currentPage + 1))">
+                                    Вперёд →
+                                </button>
+                            </div>
+                        </div>
+                    }
                 }
             </section>
         }
@@ -201,8 +277,20 @@
             <section class="qz-card admin-section">
                 <div class="admin-section-header">
                     <div>
-                        <h2 class="admin-section-title">Пользователи (@_users.Count)</h2>
+                        <h2 class="admin-section-title">Пользователи (@_totalUsersCount)</h2>
                         <p class="admin-section-sub">Назначение администраторов и модерация игроков</p>
+                    </div>
+                    <div class="admin-actions-row">
+                        <div class="search-box">
+                            <input class="qz-input search-input"
+                                   placeholder="Поиск по никнейму или email..."
+                                   value="@_userSearch"
+                                   @oninput="OnUserSearchInput" />
+                            @if (!string.IsNullOrWhiteSpace(_userSearch))
+                            {
+                                <button type="button" class="search-clear" title="Очистить" @onclick="ClearUserSearchAsync">✕</button>
+                            }
+                        </div>
                     </div>
                 </div>
 
@@ -281,21 +369,21 @@
     <div class="qz-modal-backdrop" @onclick="@(() => _categoryToDelete = null)">
         <div class="qz-modal" style="max-width: 440px;" @onclick:stopPropagation="true">
             <div class="qz-modal-header">
-                <h2 class="qz-modal-title">Удалить категорию?</h2>
+                <h2 class="qz-modal-title">Удалить категорию «@_categoryToDelete.Name»?</h2>
                 <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => _categoryToDelete = null)">✕</button>
             </div>
 
             <p style="margin: 0 0 20px; font-size: 14px; color: var(--text-secondary); line-height: 1.55;">
-                Вы уверены, что хотите удалить категорию <strong>«@_categoryToDelete.Name»</strong>?
-                Все вопросы внутри этой категории также будут безвозвратно удалены.
+                Вместе с категорией <strong>@_categoryToDelete.Name</strong> будут безвозвратно удалены
+                <strong>все вопросы</strong>, которые к ней привязаны. Вы уверены?
             </p>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px;">
-                <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _categoryToDelete = null)" disabled="@_isBusy">
+                <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _categoryToDelete = null)">
                     Отмена
                 </button>
-                <button type="button" class="qz-btn qz-btn-danger-soft" @onclick="ConfirmDeleteCategoryAsync" disabled="@_isBusy">
-                    @(_isBusy ? "Удаляем..." : "Удалить категорию и вопросы")
+                <button type="button" class="qz-btn qz-btn-danger-soft" disabled="@_isBusy" @onclick="ConfirmDeleteCategoryAsync">
+                    @(_isBusy ? "Удаляем..." : "Удалить всё")
                 </button>
             </div>
         </div>
@@ -354,6 +442,7 @@
     private bool _noticeIsError;
     private bool _isBusy;
     private bool _isLoadingQuestions;
+    private bool _isDarkTheme;
 
     private List<CategoryDto> _categories = new();
     private Guid? _selectedCategoryId = null; // null = Все вопросы
@@ -362,6 +451,99 @@
 
     private List<AdminQuestionItem> _questions = new();
     private List<AdminUserItem> _users = new();
+
+    // Server-side Pagination & Search (Questions)
+    private readonly int[] _pageSizeOptions = [10, 25, 50, 100];
+    private int _pageSize = 10;
+    private int _currentPage = 1;
+    private int _totalQuestionsCount;
+    private string _questionSearch = string.Empty;
+    private CancellationTokenSource? _questionSearchCts;
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalQuestionsCount / (double)_pageSize));
+    private int PageStartIndex => _totalQuestionsCount == 0 ? 0 : (_currentPage - 1) * _pageSize + 1;
+    private int PageEndIndex => Math.Min(_totalQuestionsCount, _currentPage * _pageSize);
+
+    // Server-side Search (Users)
+    private int _totalUsersCount;
+    private string _userSearch = string.Empty;
+    private CancellationTokenSource? _userSearchCts;
+
+    private async Task GoToPageAsync(int page)
+    {
+        _currentPage = Math.Clamp(page, 1, TotalPages);
+        await LoadQuestionsAsync();
+    }
+
+    private async Task OnPageSizeChangedAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var sz) && sz > 0)
+        {
+            _pageSize = sz;
+            _currentPage = 1;
+            await LoadQuestionsAsync();
+        }
+    }
+
+    private void OnQuestionSearchInput(ChangeEventArgs e)
+    {
+        _questionSearch = e.Value?.ToString() ?? string.Empty;
+        _questionSearchCts?.Cancel();
+        _questionSearchCts = new CancellationTokenSource();
+        var ct = _questionSearchCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, ct);
+                if (ct.IsCancellationRequested) return;
+                await InvokeAsync(async () =>
+                {
+                    _currentPage = 1;
+                    await LoadQuestionsAsync();
+                    StateHasChanged();
+                });
+            }
+            catch (TaskCanceledException) { }
+        });
+    }
+
+    private async Task ClearQuestionSearchAsync()
+    {
+        _questionSearch = string.Empty;
+        _currentPage = 1;
+        await LoadQuestionsAsync();
+    }
+
+    private void OnUserSearchInput(ChangeEventArgs e)
+    {
+        _userSearch = e.Value?.ToString() ?? string.Empty;
+        _userSearchCts?.Cancel();
+        _userSearchCts = new CancellationTokenSource();
+        var ct = _userSearchCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, ct);
+                if (ct.IsCancellationRequested) return;
+                await InvokeAsync(async () =>
+                {
+                    await LoadUsersAsync();
+                    StateHasChanged();
+                });
+            }
+            catch (TaskCanceledException) { }
+        });
+    }
+
+    private async Task ClearUserSearchAsync()
+    {
+        _userSearch = string.Empty;
+        await LoadUsersAsync();
+    }
 
     private bool _showImportModal;
     private Guid _importTargetCategoryId;
@@ -388,14 +570,27 @@
             return;
         }
 
+        try
+        {
+            var t = await JS.InvokeAsync<string>("quizaluTheme.getCurrent");
+            _isDarkTheme = t == "dark";
+        }
+        catch { }
+
         await LoadInitialDataAsync();
     }
 
     private async Task LoadInitialDataAsync()
     {
         _categories = await Api.GetCategoriesAsync();
-        _users = await Api.GetUsersAsync();
-        await LoadQuestionsAsync();
+        await Task.WhenAll(LoadQuestionsAsync(), LoadUsersAsync());
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        var res = await Api.GetUsersPagedAsync(_userSearch, 1, 100);
+        _users = res.Items;
+        _totalUsersCount = res.TotalCount;
     }
 
     private async Task LoadQuestionsAsync()
@@ -403,7 +598,13 @@
         _isLoadingQuestions = true;
         try
         {
-            _questions = await Api.GetQuestionsAsync(_selectedCategoryId);
+            var res = await Api.GetQuestionsPagedAsync(_selectedCategoryId, _questionSearch, _currentPage, _pageSize);
+            _questions = res.Items;
+            _totalQuestionsCount = res.TotalCount;
+            if (_currentPage > TotalPages)
+            {
+                _currentPage = TotalPages;
+            }
         }
         finally
         {
@@ -414,6 +615,7 @@
     private async Task SelectCategoryAsync(Guid? categoryId)
     {
         _selectedCategoryId = categoryId;
+        _currentPage = 1;
         await LoadQuestionsAsync();
     }
 
@@ -487,6 +689,7 @@
 
     private void AddInlineQuestion()
     {
+        _currentPage = 1;
         // If "Все вопросы" is selected, leave CategoryId empty so admin explicitly picks a category in the dropdown
         var preselectedCatId = _selectedCategoryId ?? Guid.Empty;
         var catName = _categories.FirstOrDefault(c => c.Id == preselectedCatId)?.Name ?? string.Empty;
@@ -530,19 +733,8 @@
             var created = await Api.CreateQuestionAsync(req);
             if (created != null)
             {
-                item.Id = created.Id;
-                item.CategoryId = created.CategoryId;
-                item.CategoryName = created.CategoryName;
-                item.Text = created.Text;
-                item.Answer = created.Answer;
-                item.IsNew = false;
-                item.IsEditing = false;
-
-                if (_selectedCategoryId.HasValue && _selectedCategoryId.Value != created.CategoryId)
-                {
-                    _questions.Remove(item);
-                }
-
+                _currentPage = 1;
+                await LoadQuestionsAsync();
                 ShowNotice("Вопрос добавлен в базу данных.");
             }
             else
@@ -559,6 +751,7 @@
                 item.CategoryName = updated.CategoryName;
                 item.Text = updated.Text;
                 item.Answer = updated.Answer;
+                item.Difficulty = updated.Difficulty;
                 item.IsEditing = false;
 
                 if (_selectedCategoryId.HasValue && _selectedCategoryId.Value != updated.CategoryId)
@@ -613,7 +806,7 @@
         var ok = await Api.DeleteQuestionAsync(item.Id);
         if (ok)
         {
-            _questions.Remove(item);
+            await LoadQuestionsAsync();
             ShowNotice("Вопрос удалён.");
         }
         else
@@ -771,5 +964,15 @@
     {
         _notice = text;
         _noticeIsError = isError;
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            var next = await JS.InvokeAsync<string>("quizaluTheme.toggle");
+            _isDarkTheme = next == "dark";
+        }
+        catch { }
     }
 }
