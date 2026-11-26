@@ -1,0 +1,620 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-5555-4444-8888-quizalu00001",
+    "name": "Quizalu API Test Collection (Lab 4)",
+    "description": "Позитивные, негативные, связанные и IDOR-проверки API Quizalu.Server.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "POST /api/auth/register (User 1 - Positive)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const suffix = Date.now() + '_' + Math.floor(Math.random() * 10000);",
+                  "pm.environment.set('user1Name', 'pm_user1_' + suffix);",
+                  "pm.environment.set('user1Email', 'pm_user1_' + suffix + '@quizalu.local');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Response contains non-empty JWT token', function () {",
+                  "  pm.expect(json).to.have.property('token');",
+                  "  pm.expect(json.token).to.be.a('string').and.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"{{user1Name}}\",\"email\":\"{{user1Email}}\",\"password\":\"Password123!\",\"avatarUrl\":\"/avatars/default.png\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST /api/auth/login (User 1 - Chain Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('JWT token returned and saved to authToken', function () {",
+                  "  pm.expect(json.token).to.be.a('string').and.include('.');",
+                  "  pm.environment.set('authToken', json.token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"password\",\"username\":null,\"email\":\"{{user1Email}}\",\"password\":\"Password123!\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "POST /api/auth/register (User 2 - For IDOR)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const suffix = Date.now() + '_' + Math.floor(Math.random() * 10000);",
+                  "pm.environment.set('user2Name', 'pm_user2_' + suffix);",
+                  "pm.environment.set('user2Email', 'pm_user2_' + suffix + '@quizalu.local');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"{{user2Name}}\",\"email\":\"{{user2Email}}\",\"password\":\"Password123!\",\"avatarUrl\":\"/avatars/default.png\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST /api/auth/login (User 2 - Chain otherToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.environment.set('otherToken', json.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"password\",\"username\":null,\"email\":\"{{user2Email}}\",\"password\":\"Password123!\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "POST /api/auth/register (Negative - Invalid Data)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () { pm.response.to.have.status(400); });",
+                  "pm.test('No stack trace or SQL leaked', function () {",
+                  "  const txt = pm.response.text();",
+                  "  pm.expect(txt).to.not.include('at Quizalu.');",
+                  "  pm.expect(txt).to.not.include('SELECT ');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"\",\"email\":\"not-an-email\",\"password\":\"123\",\"avatarUrl\":\"\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST /api/auth/login (Negative - Wrong Password)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 or 400', function () { pm.expect(pm.response.code).to.be.oneOf([400, 401]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"provider\":\"password\",\"username\":null,\"email\":\"{{user1Email}}\",\"password\":\"WrongPassword999!\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Users, Profile & RBAC",
+      "item": [
+        {
+          "name": "GET /api/users/me (Negative - No Auth)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/users/me" }
+        },
+        {
+          "name": "GET /api/users/me (Positive - Chained Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Response is JSON object with claims', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.be.an('object');",
+                  "  pm.expect(Object.keys(json).length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        },
+        {
+          "name": "GET /api/users/me/profile (Positive)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Profile structure matches contract', function () {",
+                  "  pm.expect(json).to.have.property('userId');",
+                  "  pm.expect(json.username).to.eql(pm.environment.get('user1Name'));",
+                  "  pm.expect(json.email).to.eql(pm.environment.get('user1Email'));",
+                  "  pm.expect(json.recentMatches).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/users/me/profile"
+          }
+        },
+        {
+          "name": "GET /api/users/me/profile (Negative - No Auth)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/users/me/profile" }
+        },
+        {
+          "name": "GET /api/users (Negative - Player Role Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 403 Forbidden', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/users"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Categories & Leaderboard",
+      "item": [
+        {
+          "name": "GET /api/categories (Positive)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Returns array of categories', function () {",
+                  "  pm.expect(json).to.be.an('array');",
+                  "  if (json.length > 0) {",
+                  "    pm.expect(json[0]).to.have.property('id');",
+                  "    pm.environment.set('categoryId', json[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/categories" }
+        },
+        {
+          "name": "GET /api/categories/00000000-0000-0000-0000-000000000001 (Negative - Not Found)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/categories/00000000-0000-0000-0000-000000000001" }
+        },
+        {
+          "name": "POST /api/categories (Negative - Player Role Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 403 Forbidden', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"name\":\"UnauthorizedCat\"}" },
+            "url": "{{baseUrl}}/api/categories"
+          }
+        },
+        {
+          "name": "GET /api/leaderboard (Positive)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Leaderboard is array', function () { pm.expect(pm.response.json()).to.be.an('array'); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/leaderboard" }
+        }
+      ]
+    },
+    {
+      "name": "4. Games & IDOR Checks",
+      "item": [
+        {
+          "name": "POST /api/games (Negative - No Auth)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"NoAuthRoom\",\"options\":{\"maxPlayers\":4,\"questionTimeLimit\":30,\"questionChunkSize\":10,\"finiteQuestions\":true,\"difficulty\":0}}"
+            },
+            "url": "{{baseUrl}}/api/games"
+          }
+        },
+        {
+          "name": "POST /api/games (Positive - Create by User 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Returns gameId and saves to environment', function () {",
+                  "  pm.expect(json).to.have.property('gameId');",
+                  "  pm.environment.set('gameId', json.gameId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"Postman Room\",\"options\":{\"maxPlayers\":6,\"questionTimeLimit\":30,\"questionChunkSize\":10,\"finiteQuestions\":true,\"difficulty\":0}}"
+            },
+            "url": "{{baseUrl}}/api/games"
+          }
+        },
+        {
+          "name": "GET /api/games (Positive - Paginated List)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Response contains games list', function () { pm.expect(pm.response.json()).to.be.an('array'); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/games?page=1&pageSize=20" }
+        },
+        {
+          "name": "GET /api/games/{{gameId}} (Positive - Details)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Room details match created room', function () {",
+                  "  pm.expect(json.id).to.eql(pm.environment.get('gameId'));",
+                  "  pm.expect(json.title).to.eql('Postman Room');",
+                  "  pm.expect(json.status).to.eql('Lobby');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/games/{{gameId}}" }
+        },
+        {
+          "name": "PUT /api/games/{{gameId}}/settings (Positive - Owner)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"gameId\":\"{{gameId}}\",\"title\":\"Postman Room Updated\",\"options\":{\"maxPlayers\":8,\"questionTimeLimit\":45,\"questionChunkSize\":10,\"finiteQuestions\":true,\"difficulty\":1}}"
+            },
+            "url": "{{baseUrl}}/api/games/{{gameId}}/settings"
+          }
+        },
+        {
+          "name": "PUT /api/games/{{gameId}}/settings (IDOR Negative - Other User)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('IDOR blocked with 403 Forbidden', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{otherToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"gameId\":\"{{gameId}}\",\"title\":\"Hacked Room\",\"options\":{\"maxPlayers\":2,\"questionTimeLimit\":10,\"questionChunkSize\":5,\"finiteQuestions\":true,\"difficulty\":0}}"
+            },
+            "url": "{{baseUrl}}/api/games/{{gameId}}/settings"
+          }
+        },
+        {
+          "name": "DELETE /api/games/{{gameId}} (IDOR Negative - Other User)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('IDOR delete blocked with 403 Forbidden', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{otherToken}}" }],
+            "url": "{{baseUrl}}/api/games/{{gameId}}"
+          }
+        },
+        {
+          "name": "DELETE /api/games/{{gameId}} (Positive - Owner Cleanup)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{authToken}}" }],
+            "url": "{{baseUrl}}/api/games/{{gameId}}"
+          }
+        },
+        {
+          "name": "GET /api/games/{{gameId}} (Negative - After Delete 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/games/{{gameId}}" }
+        }
+      ]
+    },
+    {
+      "name": "5. Domain & Non-existent Routes",
+      "item": [
+        {
+          "name": "POST /stemming (Positive)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Normalized non-empty text returned', function () { pm.expect(pm.response.text()).to.not.be.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "POST", "url": "{{baseUrl}}/stemming?word=%D0%81%D0%B6%D0%B8%D0%BA!" }
+        },
+        {
+          "name": "GET /api/nonexistent-endpoint-404 (Negative - 404 & No Leak)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () { pm.response.to.have.status(404); });",
+                  "pm.test('No stack trace or server path in response', function () {",
+                  "  const txt = pm.response.text();",
+                  "  pm.expect(txt).to.not.include('at Microsoft.');",
+                  "  pm.expect(txt).to.not.include('D:\\\\');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/nonexistent-endpoint-404" }
+        }
+      ]
+    }
+  ]
+}

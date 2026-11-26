@@ -1,0 +1,12 @@
+{
+  "name": "quizalu-ui-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "playwright test --project=msedge",
+    "test:all-browsers": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0"
+  }
+}
