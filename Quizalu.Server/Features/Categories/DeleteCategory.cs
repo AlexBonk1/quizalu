@@ -21,6 +21,7 @@ public class DeleteCategory : IEndpoint
     }
 
     const string sqlSelect = @"SELECT id FROM categories WHERE id = @Id";
+    const string sqlDeleteQuestions = @"DELETE FROM questions WHERE category_id = @Id";
     const string sqlDelete = @"DELETE FROM categories WHERE id = @Id";
 
     public async Task<ErrorOr<Deleted>> Handle(
@@ -29,7 +30,7 @@ public class DeleteCategory : IEndpoint
         IDbConnectionService connectionService, 
         CancellationToken ct)
     {
-        var conn = await connectionService.CreateConnectionAsync();
+        using var conn = await connectionService.CreateConnectionAsync();
 
         var existingId = await conn.QueryFirstOrDefaultAsync<Guid?>(sqlSelect, new { req.Id });
         if (existingId is null)
@@ -37,7 +38,18 @@ public class DeleteCategory : IEndpoint
             return Error.NotFound("Category.NotFound", $"Category with ID '{req.Id}' was not found.");
         }
 
-        await conn.ExecuteAsync(sqlDelete, new { req.Id });
+        using var tx = conn.BeginTransaction();
+        try
+        {
+            await conn.ExecuteAsync(sqlDeleteQuestions, new { req.Id }, tx);
+            await conn.ExecuteAsync(sqlDelete, new { req.Id }, tx);
+            tx.Commit();
+        }
+        catch
+        {
+            tx.Rollback();
+            throw;
+        }
 
         return Result.Deleted;
     }

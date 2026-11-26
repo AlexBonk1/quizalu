@@ -78,7 +78,7 @@
                             <button type="button"
                                     class="chip-del"
                                     title="Удалить категорию"
-                                    @onclick="@(() => DeleteCategoryAsync(cat))">
+                                    @onclick="@(() => RequestDeleteCategory(cat))">
                                 ✕
                             </button>
                         </div>
@@ -364,6 +364,32 @@
     </main>
 </div>
 
+@if (_categoryToDelete != null)
+{
+    <div class="qz-modal-backdrop" @onclick="@(() => _categoryToDelete = null)">
+        <div class="qz-modal" style="max-width: 440px;" @onclick:stopPropagation="true">
+            <div class="qz-modal-header">
+                <h2 class="qz-modal-title">Удалить категорию?</h2>
+                <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => _categoryToDelete = null)">✕</button>
+            </div>
+
+            <p style="margin: 0 0 20px; font-size: 14px; color: var(--text-secondary); line-height: 1.55;">
+                Вы уверены, что хотите удалить категорию <strong>«@_categoryToDelete.Name»</strong>?
+                Все вопросы внутри этой категории также будут безвозвратно удалены.
+            </p>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _categoryToDelete = null)" disabled="@_isBusy">
+                    Отмена
+                </button>
+                <button type="button" class="qz-btn qz-btn-danger-soft" @onclick="ConfirmDeleteCategoryAsync" disabled="@_isBusy">
+                    @(_isBusy ? "Удаляем..." : "Удалить категорию и вопросы")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
 @if (_showImportModal)
 {
     <div class="qz-modal-backdrop" @onclick="@(() => _showImportModal = false)">
@@ -421,6 +447,7 @@
     private List<CategoryDto> _categories = new();
     private Guid? _selectedCategoryId = null; // null = Все вопросы
     private string _newCategoryName = string.Empty;
+    private CategoryDto? _categoryToDelete;
 
     private List<AdminQuestionItem> _questions = new();
     private List<AdminUserItem> _users = new();
@@ -624,22 +651,39 @@
         }
     }
 
-    private async Task DeleteCategoryAsync(CategoryDto cat)
+    private void RequestDeleteCategory(CategoryDto cat)
     {
-        var ok = await Api.DeleteCategoryAsync(cat.Id);
-        if (ok)
+        _categoryToDelete = cat;
+    }
+
+    private async Task ConfirmDeleteCategoryAsync()
+    {
+        if (_categoryToDelete == null || _isBusy) return;
+        var cat = _categoryToDelete;
+        _isBusy = true;
+        try
         {
-            if (_selectedCategoryId == cat.Id)
+            var ok = await Api.DeleteCategoryAsync(cat.Id);
+            if (ok)
             {
-                _selectedCategoryId = null;
+                _categoryToDelete = null;
+                if (_selectedCategoryId == cat.Id)
+                {
+                    _selectedCategoryId = null;
+                    _currentPage = 1;
+                }
+                _categories = await Api.GetCategoriesAsync();
+                await LoadQuestionsAsync();
+                ShowNotice($"Категория «{cat.Name}» и все её вопросы удалены.");
             }
-            _categories = await Api.GetCategoriesAsync();
-            await LoadQuestionsAsync();
-            ShowNotice($"Категория «{cat.Name}» удалена.");
+            else
+            {
+                ShowNotice("Не удалось удалить категорию.", isError: true);
+            }
         }
-        else
+        finally
         {
-            ShowNotice("Сначала удалите или перенесите вопросы из этой категории.", isError: true);
+            _isBusy = false;
         }
     }
 
