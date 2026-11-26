@@ -12,19 +12,16 @@ public class AnswerCheckerService : IAnswerCheckerService
         if (string.IsNullOrWhiteSpace(correctAnswer) || string.IsNullOrWhiteSpace(userAnswer))
             return false;
 
-        // 1. Direct normalized comparison without double-stemming
         string cleanCorrect = CleanRaw(correctAnswer);
         string cleanUser = CleanRaw(userAnswer);
         if (cleanUser == cleanCorrect)
             return true;
 
-        // 2. Stemmed comparison (both normalized exactly once)
         string normCorrect = normalizer.Normalize(correctAnswer);
         string normUser = normalizer.Normalize(userAnswer);
         if (normUser == normCorrect)
             return true;
 
-        // 3. Fuzzy Levenshtein tolerance for longer answers (typos protection)
         int maxDist = GetThreshold(Math.Min(normCorrect.Length, cleanCorrect.Length));
         if (maxDist > 0)
         {

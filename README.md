@@ -93,6 +93,7 @@ flowchart LR
 3. Затем работает нормализация (`AnswerNormalizerService`): стемминг русских слов через `Lucene.Net` (`RussianStemmer`) и перевод числительных прописью в цифры (`NumberDictionary`).
 4. Если точного совпадения нет, `AnswerCheckerService` проверяет ответы длиной от 5 символов по расстоянию Левенштейна с допуском в 1 или 2 символа, чтобы засчитывать опечатки.
 
+<<<<<<< HEAD
 ## 4. Перечень модулей и их ответственность
 
 ### `Quizalu.Server` (бэкенд)
@@ -109,6 +110,9 @@ flowchart LR
 - `Services`: фоновый сервис `GameHintBackgroundService` (таймеры раундов, переход к следующему вопросу и рассылка детерминированных подсказок на отметках 30%, 55% и 80% времени) и `MatchStatsSyncService` (перенос результатов матчей из Redis в PostgreSQL).
 - `Infrastructure` и `Migrations`: подключение к PostgreSQL (`NpSqlService`), автоматическое применение встроенных SQL-миграций через `DbUp` (`Migrations/*.sql`), хеширование паролей (`PasswordHasher` на Argon2), генерация JWT (`TokenService`), провайдеры аутентификации (`AuthProviders`), файловое хранилище аватаров (`LocalAvatarStorageService`).
 - `Abstractions` и `Filters`: общие интерфейсы (`IEndpoint`, `IDbConnectionService`, `ITokenService`, `IAuthProvider`, `IAvatarStorageService`) и фильтр валидации входных моделей (`ValidationFilter` + `FluentValidation`).
+=======
+### Quizalu.Frontend
+>>>>>>> 3d339375137ea93415c6a88bba44a5f4510a2c9a
 
 ### `Quizalu.Frontend` (клиентское SPA-приложение)
 
@@ -159,7 +163,11 @@ PG_SCRIPTS_DIR=./infrastructure/sql-scripts
 Запустите контейнеры:
 
 ```bash
+<<<<<<< HEAD
 docker compose -f docker-compose.dev.yml up -d
+=======
+docker compose up -d --build
+>>>>>>> 3d339375137ea93415c6a88bba44a5f4510a2c9a
 ```
 
 После запуска сервисы доступны по адресам:
