@@ -171,19 +171,31 @@ public class QuizApiService
         }
     }
 
-    public async Task<List<AdminQuestionItem>> GetQuestionsAsync(Guid? categoryId = null)
+    public async Task<PagedResult<AdminQuestionItem>> GetQuestionsPagedAsync(
+        Guid? categoryId = null,
+        string? search = null,
+        int page = 1,
+        int pageSize = 10)
     {
         try
         {
-            var url = categoryId.HasValue && categoryId.Value != Guid.Empty
-                ? $"questions?categoryId={categoryId.Value}"
-                : "questions";
-            var result = await _http.GetFromJsonAsync<List<AdminQuestionItem>>(url);
-            return result ?? new List<AdminQuestionItem>();
+            var query = new List<string>
+            {
+                $"page={Math.Max(1, page)}",
+                $"pageSize={Math.Clamp(pageSize, 1, 200)}"
+            };
+            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
+                query.Add($"categoryId={categoryId.Value}");
+            if (!string.IsNullOrWhiteSpace(search))
+                query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+
+            var url = "questions?" + string.Join("&", query);
+            var result = await _http.GetFromJsonAsync<PagedResult<AdminQuestionItem>>(url);
+            return result ?? new PagedResult<AdminQuestionItem> { Page = page, PageSize = pageSize };
         }
         catch
         {
-            return new List<AdminQuestionItem>();
+            return new PagedResult<AdminQuestionItem> { Page = page, PageSize = pageSize };
         }
     }
 
@@ -261,16 +273,24 @@ public class QuizApiService
         }
     }
 
-    public async Task<List<AdminUserItem>> GetUsersAsync()
+    public async Task<PagedResult<AdminUserItem>> GetUsersPagedAsync(string? search = null, int page = 1, int pageSize = 25)
     {
         try
         {
-            var result = await _http.GetFromJsonAsync<List<AdminUserItem>>("users");
-            return result ?? new List<AdminUserItem>();
+            var query = new List<string>
+            {
+                $"page={Math.Max(1, page)}",
+                $"pageSize={Math.Clamp(pageSize, 1, 200)}"
+            };
+            if (!string.IsNullOrWhiteSpace(search))
+                query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+
+            var result = await _http.GetFromJsonAsync<PagedResult<AdminUserItem>>("users?" + string.Join("&", query));
+            return result ?? new PagedResult<AdminUserItem> { Page = page, PageSize = pageSize };
         }
         catch
         {
-            return new List<AdminUserItem>();
+            return new PagedResult<AdminUserItem> { Page = page, PageSize = pageSize };
         }
     }
 

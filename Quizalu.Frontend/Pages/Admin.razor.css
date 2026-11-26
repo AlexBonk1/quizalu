@@ -237,6 +237,33 @@
     gap: 6px;
 }
 
+.search-box {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.search-input {
+    width: 240px;
+    padding: 6px 28px 6px 12px;
+    font-size: 13px;
+}
+
+.search-clear {
+    position: absolute;
+    right: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 2px 4px;
+}
+
+.search-clear:hover {
+    color: var(--text-primary);
+}
+
 .page-size-select {
     width: auto;
     padding: 5px 10px;

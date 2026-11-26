@@ -131,6 +131,14 @@ public class HintEventDto
     public string HintText { get; set; } = string.Empty;
 }
 
+public class PagedResult<T>
+{
+    public List<T> Items { get; set; } = new();
+    public int TotalCount { get; set; }
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 10;
+}
+
 public class AdminQuestionItem
 {
     public Guid Id { get; set; } = Guid.NewGuid();

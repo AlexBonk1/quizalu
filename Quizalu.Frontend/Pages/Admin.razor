@@ -90,14 +90,24 @@
                 <div class="admin-section-header">
                     <div>
                         <h2 class="admin-section-title">
-                            @(SelectedCategoryTitle) (@_questions.Count)
+                            @(SelectedCategoryTitle) (@_totalQuestionsCount)
                         </h2>
-                        <p class="admin-section-sub">Все изменения сохраняются напрямую в базу данных</p>
+                        <p class="admin-section-sub">Загружается только текущая страница; поиск сканирует всю базу</p>
                     </div>
                     <div class="admin-actions-row">
+                        <div class="search-box">
+                            <input class="qz-input search-input"
+                                   placeholder="Поиск по вопросам и ответам..."
+                                   value="@_questionSearch"
+                                   @oninput="OnQuestionSearchInput" />
+                            @if (!string.IsNullOrWhiteSpace(_questionSearch))
+                            {
+                                <button type="button" class="search-clear" title="Очистить" @onclick="ClearQuestionSearchAsync">✕</button>
+                            }
+                        </div>
                         <div class="page-size-box">
                             <span style="font-size: 12px; color: var(--text-secondary);">На странице:</span>
-                            <select class="qz-select page-size-select" @onchange="OnPageSizeChanged">
+                            <select class="qz-select page-size-select" @onchange="OnPageSizeChangedAsync">
                                 @foreach (var sz in _pageSizeOptions)
                                 {
                                     <option value="@sz" selected="@(_pageSize == sz)">@sz</option>
@@ -140,7 +150,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach (var q in PagedQuestions)
+                                @foreach (var q in _questions)
                                 {
                                     <tr>
                                         @if (q.IsEditing)
@@ -221,16 +231,16 @@
                         </table>
                     </div>
 
-                    @if (_questions.Count > 0)
+                    @if (_totalQuestionsCount > 0)
                     {
                         <div class="pagination-bar">
                             <span class="pagination-info">
-                                Показано @PageStartIndex–@PageEndIndex из @_questions.Count
+                                Показано @PageStartIndex–@PageEndIndex из @_totalQuestionsCount
                             </span>
                             <div class="pagination-controls">
                                 <button class="qz-btn qz-btn-secondary qz-btn-sm"
-                                        disabled="@(_currentPage <= 1)"
-                                        @onclick="@(() => GoToPage(_currentPage - 1))">
+                                        disabled="@(_currentPage <= 1 || _isLoadingQuestions)"
+                                        @onclick="@(() => GoToPageAsync(_currentPage - 1))">
                                     ← Назад
                                 </button>
 
@@ -240,7 +250,8 @@
                                     @if (TotalPages <= 7 || pageNum == 1 || pageNum == TotalPages || Math.Abs(pageNum - _currentPage) <= 1)
                                     {
                                         <button class="qz-btn @(pageNum == _currentPage ? "qz-btn-primary" : "qz-btn-ghost") qz-btn-sm"
-                                                @onclick="@(() => GoToPage(pageNum))">
+                                                disabled="@_isLoadingQuestions"
+                                                @onclick="@(() => GoToPageAsync(pageNum))">
                                             @pageNum
                                         </button>
                                     }
@@ -251,8 +262,8 @@
                                 }
 
                                 <button class="qz-btn qz-btn-secondary qz-btn-sm"
-                                        disabled="@(_currentPage >= TotalPages)"
-                                        @onclick="@(() => GoToPage(_currentPage + 1))">
+                                        disabled="@(_currentPage >= TotalPages || _isLoadingQuestions)"
+                                        @onclick="@(() => GoToPageAsync(_currentPage + 1))">
                                     Вперёд →
                                 </button>
                             </div>
@@ -266,8 +277,20 @@
             <section class="qz-card admin-section">
                 <div class="admin-section-header">
                     <div>
-                        <h2 class="admin-section-title">Пользователи (@_users.Count)</h2>
+                        <h2 class="admin-section-title">Пользователи (@_totalUsersCount)</h2>
                         <p class="admin-section-sub">Назначение администраторов и модерация игроков</p>
+                    </div>
+                    <div class="admin-actions-row">
+                        <div class="search-box">
+                            <input class="qz-input search-input"
+                                   placeholder="Поиск по никнейму или email..."
+                                   value="@_userSearch"
+                                   @oninput="OnUserSearchInput" />
+                            @if (!string.IsNullOrWhiteSpace(_userSearch))
+                            {
+                                <button type="button" class="search-clear" title="Очистить" @onclick="ClearUserSearchAsync">✕</button>
+                            }
+                        </div>
                     </div>
                 </div>
 
@@ -402,27 +425,97 @@
     private List<AdminQuestionItem> _questions = new();
     private List<AdminUserItem> _users = new();
 
-    // Pagination
+    // Server-side Pagination & Search (Questions)
     private readonly int[] _pageSizeOptions = [10, 25, 50, 100];
     private int _pageSize = 10;
     private int _currentPage = 1;
-    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_questions.Count / (double)_pageSize));
-    private int PageStartIndex => _questions.Count == 0 ? 0 : (_currentPage - 1) * _pageSize + 1;
-    private int PageEndIndex => Math.Min(_questions.Count, _currentPage * _pageSize);
-    private IEnumerable<AdminQuestionItem> PagedQuestions => _questions.Skip((_currentPage - 1) * _pageSize).Take(_pageSize);
+    private int _totalQuestionsCount;
+    private string _questionSearch = string.Empty;
+    private CancellationTokenSource? _questionSearchCts;
 
-    private void GoToPage(int page)
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalQuestionsCount / (double)_pageSize));
+    private int PageStartIndex => _totalQuestionsCount == 0 ? 0 : (_currentPage - 1) * _pageSize + 1;
+    private int PageEndIndex => Math.Min(_totalQuestionsCount, _currentPage * _pageSize);
+
+    // Server-side Search (Users)
+    private int _totalUsersCount;
+    private string _userSearch = string.Empty;
+    private CancellationTokenSource? _userSearchCts;
+
+    private async Task GoToPageAsync(int page)
     {
         _currentPage = Math.Clamp(page, 1, TotalPages);
+        await LoadQuestionsAsync();
     }
 
-    private void OnPageSizeChanged(ChangeEventArgs e)
+    private async Task OnPageSizeChangedAsync(ChangeEventArgs e)
     {
         if (int.TryParse(e.Value?.ToString(), out var sz) && sz > 0)
         {
             _pageSize = sz;
             _currentPage = 1;
+            await LoadQuestionsAsync();
         }
+    }
+
+    private void OnQuestionSearchInput(ChangeEventArgs e)
+    {
+        _questionSearch = e.Value?.ToString() ?? string.Empty;
+        _questionSearchCts?.Cancel();
+        _questionSearchCts = new CancellationTokenSource();
+        var ct = _questionSearchCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, ct);
+                if (ct.IsCancellationRequested) return;
+                await InvokeAsync(async () =>
+                {
+                    _currentPage = 1;
+                    await LoadQuestionsAsync();
+                    StateHasChanged();
+                });
+            }
+            catch (TaskCanceledException) { }
+        });
+    }
+
+    private async Task ClearQuestionSearchAsync()
+    {
+        _questionSearch = string.Empty;
+        _currentPage = 1;
+        await LoadQuestionsAsync();
+    }
+
+    private void OnUserSearchInput(ChangeEventArgs e)
+    {
+        _userSearch = e.Value?.ToString() ?? string.Empty;
+        _userSearchCts?.Cancel();
+        _userSearchCts = new CancellationTokenSource();
+        var ct = _userSearchCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, ct);
+                if (ct.IsCancellationRequested) return;
+                await InvokeAsync(async () =>
+                {
+                    await LoadUsersAsync();
+                    StateHasChanged();
+                });
+            }
+            catch (TaskCanceledException) { }
+        });
+    }
+
+    private async Task ClearUserSearchAsync()
+    {
+        _userSearch = string.Empty;
+        await LoadUsersAsync();
     }
 
     private bool _showImportModal;
@@ -463,8 +556,14 @@
     private async Task LoadInitialDataAsync()
     {
         _categories = await Api.GetCategoriesAsync();
-        _users = await Api.GetUsersAsync();
-        await LoadQuestionsAsync();
+        await Task.WhenAll(LoadQuestionsAsync(), LoadUsersAsync());
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        var res = await Api.GetUsersPagedAsync(_userSearch, 1, 100);
+        _users = res.Items;
+        _totalUsersCount = res.TotalCount;
     }
 
     private async Task LoadQuestionsAsync()
@@ -472,7 +571,13 @@
         _isLoadingQuestions = true;
         try
         {
-            _questions = await Api.GetQuestionsAsync(_selectedCategoryId);
+            var res = await Api.GetQuestionsPagedAsync(_selectedCategoryId, _questionSearch, _currentPage, _pageSize);
+            _questions = res.Items;
+            _totalQuestionsCount = res.TotalCount;
+            if (_currentPage > TotalPages)
+            {
+                _currentPage = TotalPages;
+            }
         }
         finally
         {
@@ -584,20 +689,8 @@
             var created = await Api.CreateQuestionAsync(req);
             if (created != null)
             {
-                item.Id = created.Id;
-                item.CategoryId = created.CategoryId;
-                item.CategoryName = created.CategoryName;
-                item.Text = created.Text;
-                item.Answer = created.Answer;
-                item.Difficulty = created.Difficulty;
-                item.IsNew = false;
-                item.IsEditing = false;
-
-                if (_selectedCategoryId.HasValue && _selectedCategoryId.Value != created.CategoryId)
-                {
-                    _questions.Remove(item);
-                }
-
+                _currentPage = 1;
+                await LoadQuestionsAsync();
                 ShowNotice("Вопрос добавлен в базу данных.");
             }
             else
@@ -669,7 +762,7 @@
         var ok = await Api.DeleteQuestionAsync(item.Id);
         if (ok)
         {
-            _questions.Remove(item);
+            await LoadQuestionsAsync();
             ShowNotice("Вопрос удалён.");
         }
         else

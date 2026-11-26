@@ -26,36 +26,61 @@ public class QuestionsCrud : IEndpoint
     public record UpdateStatusRequest(string Status);
     public record VoteRequest(int VoteValue);
 
+    public record PagedQuestionsResponse(List<QuestionRowDto> Items, int TotalCount, int Page, int PageSize);
+
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/questions", async (Guid? categoryId, string? status, IDbConnectionService db) =>
+        app.MapGet("/api/questions", async (Guid? categoryId, string? status, string? search, int? page, int? pageSize, IDbConnectionService db) =>
         {
+            int currentPage = Math.Max(1, page ?? 1);
+            int currentSize = Math.Clamp(pageSize ?? 10, 1, 200);
+            int offset = (currentPage - 1) * currentSize;
+
             using var conn = await db.CreateConnectionAsync();
-            var sql = @"
+            var whereSql = " WHERE 1=1";
+            var param = new DynamicParameters();
+
+            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
+            {
+                whereSql += " AND q.category_id = @CategoryId";
+                param.Add("CategoryId", categoryId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                whereSql += " AND q.status::text = @Status";
+                param.Add("Status", status.Trim().ToLowerInvariant());
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                whereSql += " AND (q.body ILIKE @Search OR q.main_answer ILIKE @Search OR c.name ILIKE @Search)";
+                param.Add("Search", $"%{search.Trim()}%");
+            }
+
+            var countSql = $@"
+                SELECT COUNT(*)
+                FROM questions q
+                JOIN categories c ON c.id = q.category_id
+                {whereSql}";
+            var totalCount = await conn.ExecuteScalarAsync<int>(countSql, param);
+
+            param.Add("Limit", currentSize);
+            param.Add("Offset", offset);
+
+            var dataSql = $@"
                 SELECT q.id AS Id, q.category_id AS CategoryId, c.name AS CategoryName,
                        q.body AS Text, q.main_answer AS Answer, q.difficulty AS Difficulty,
                        q.status::text AS Status,
                        COALESCE((SELECT SUM(v.vote_value) FROM question_votes v WHERE v.question_id = q.id), 0) AS Rating
                 FROM questions q
                 JOIN categories c ON c.id = q.category_id
-                WHERE 1=1";
-            var param = new DynamicParameters();
+                {whereSql}
+                ORDER BY q.id DESC
+                LIMIT @Limit OFFSET @Offset";
+            var rows = (await conn.QueryAsync<QuestionRowDto>(dataSql, param)).ToList();
 
-            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
-            {
-                sql += " AND q.category_id = @CategoryId";
-                param.Add("CategoryId", categoryId.Value);
-            }
-
-            if (!string.IsNullOrWhiteSpace(status))
-            {
-                sql += " AND q.status::text = @Status";
-                param.Add("Status", status.Trim().ToLowerInvariant());
-            }
-
-            sql += " ORDER BY q.id DESC";
-            var rows = (await conn.QueryAsync<QuestionRowDto>(sql, param)).ToList();
-            return Results.Ok(rows);
+            return Results.Ok(new PagedQuestionsResponse(rows, totalCount, currentPage, currentSize));
         })
         .RequireAuthorization(policy => policy.RequireRole("admin"))
         .WithTags("Questions");
