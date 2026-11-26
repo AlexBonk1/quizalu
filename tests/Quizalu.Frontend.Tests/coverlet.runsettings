@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[Quizalu.Frontend]*</Include>
+          <Exclude>[Quizalu.Frontend]Program,[Quizalu.Frontend]Quizalu.Frontend.App*,[Quizalu.Frontend]Quizalu.Frontend.Layout.*,[Quizalu.Frontend]Quizalu.Frontend.Pages.*</Exclude>
+          <ExcludeByFile>**/obj/**,**/*.razor,**/*.razor.cs,**/Program.cs</ExcludeByFile>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

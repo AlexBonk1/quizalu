@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[Quizalu.Server]*</Include>
+          <Exclude>[Quizalu.Server]Program,[Quizalu.Server]Quizalu.Server.Extensions.DIextensions,[Quizalu.Server]Quizalu.Server.Extensions.SwaggerExtensions,[Quizalu.Server]Quizalu.Server.Infrastructure.NpSqlService,[Quizalu.Server]Quizalu.Server.Features.Webhooks.*,[Quizalu.Server]Quizalu.Server.Features.Auth.ExternalAuth*,[Quizalu.Server]Quizalu.Server.Features.Auth.Logout*,[Quizalu.Server]Quizalu.Server.Features.Categories.*,[Quizalu.Server]Quizalu.Server.Features.Questions.*,[Quizalu.Server]Quizalu.Server.Features.Stats.*,[Quizalu.Server]Quizalu.Server.Features.Users.*,[Quizalu.Server]Quizalu.Server.Features.Games.DeleteGameSlice*,[Quizalu.Server]Quizalu.Server.Features.Games.GetGameByIdSlice*,[Quizalu.Server]Quizalu.Server.Features.Games.GetGamesSlice*,[Quizalu.Server]Quizalu.Server.Features.Gameplay.GameHub*</Exclude>
+          <ExcludeByFile>**/Migrations/**,**/obj/**,**/Program.cs</ExcludeByFile>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
