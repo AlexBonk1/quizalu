@@ -60,10 +60,6 @@ Logic <--> Cache : StackExchange.Redis
 - Gameplay: Обработка SignalR хаба, логика старта игры, отправки ответов, реконнекта, фоновых подсказок и завершения.
 - Stats / Questions: Управление базой вопросов, категориями и подсчетом очков.
 
-### Quizalu.TestFrontend
-
- Клиентское тестовое приложение на Blazor WebAssembly для проверки лобби, хаба и реал-тайм событий.
-
 ### Quizalu.Frontend
 
 Фронтенд для взаимодействия с игрой. BlazorWebassembly + SignalR Client/
@@ -123,7 +119,6 @@ Logic <--> Cache : StackExchange.Redis
 Для быстрого развертывания всего приложения (бэкенд, базы данных, кеш) используйте файл docker-compose.yml:
 
 ```bash
-# Сборка и запуск всех сервисов в фоновом режиме
 docker compose up -d --build
 ```
 
