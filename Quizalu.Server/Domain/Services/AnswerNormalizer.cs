@@ -62,9 +62,9 @@ public class AnswerNormalizerService : IAnswerNormalizerService
     {
         for(int i = 0; i < lexemes.Length; i++)
         {
-            if (NumberDictionary.numberWords.ContainsKey(lexemes[i]))
+            if (NumberDictionary.numberWords.TryGetValue(lexemes[i], out var numberValue))
             {
-                lexemes[i] = NumberDictionary.numberWords[lexemes[i]];
+                lexemes[i] = numberValue;
             }
         }
         return lexemes;

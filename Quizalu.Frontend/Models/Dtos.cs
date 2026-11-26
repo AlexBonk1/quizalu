@@ -51,7 +51,7 @@ public class RoomOptionsDto
     public int QuestionTimeLimit { get; set; } = 45;
     public int QuestionChunkSize { get; set; } = 10;
     public Guid? CategoryId { get; set; }
-    public int Difficulty { get; set; } = 0; // 0 = Любая, 1 = Лёгкая, 2 = Средняя, 3 = Сложная
+    public int Difficulty { get; set; } // 0 = Любая, 1 = Лёгкая, 2 = Средняя, 3 = Сложная
 }
 
 public class CreateGameRequest

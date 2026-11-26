@@ -255,7 +255,7 @@ public class QuizApiService
         }
     }
 
-    private class ImportResult
+    private sealed class ImportResult
     {
         public int Imported { get; set; }
     }

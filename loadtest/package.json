@@ -1,0 +1,12 @@
+{
+  "name": "quizalu-loadtest",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "loadtest": "node run-loadtest.mjs"
+  },
+  "dependencies": {
+    "autocannon": "^8.0.0"
+  }
+}

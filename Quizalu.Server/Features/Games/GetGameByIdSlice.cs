@@ -35,7 +35,7 @@ public class GetGameByIdSlice : IEndpoint
         IEnumerable<PlayerScoreDto> Scores
     );
 
-    private record UserNameRow(Guid Id, string Username);
+    private sealed record UserNameRow(Guid Id, string Username);
 
     public async Task<ErrorOr<Response>> Handle(
         Request req,

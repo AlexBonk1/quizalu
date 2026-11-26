@@ -35,8 +35,10 @@ builder.Services.AddAuthentication(cfg => {
     x.TokenValidationParameters = new TokenValidationParameters {
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(
-            Encoding.UTF8
-            .GetBytes(builder.Configuration["JWT_token:JWT_Secret"])
+            Encoding.UTF8.GetBytes(
+                builder.Configuration["JWT_token:JWT_Secret"]
+                ?? throw new InvalidOperationException("JWT_token:JWT_Secret is not configured.")
+            )
         ),
         ValidateIssuer = false,
         ValidateAudience = false,

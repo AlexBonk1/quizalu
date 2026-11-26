@@ -58,7 +58,7 @@ public class Login : IEndpoint
             return Error.NotFound("User", "User not found.");
         }
 
-        var token = tokenService.GenerateToken(authResult.Value,roles: user.Roles);
+        var token = tokenService.GenerateToken(authResult.Value, roles: user.Roles ?? Array.Empty<string>());
         return token;
     }
         public void MapEndpoint(IEndpointRouteBuilder app)

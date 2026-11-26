@@ -23,13 +23,13 @@ public class PasswordAuthProvider : IAuthProvider
     /// <param name="cancellationToken"></param>
     /// <returns></returns>
     const string sqlGetUser = "SELECT id, username, email, password_hash FROM Users WHERE 1=1";
-    record UserAuthData(Guid Id, string Username, string Email, string PasswordHash);
-    private record AuthCredentials(string Email, string Name, string Password);
+    private sealed record UserAuthData(Guid Id, string Username, string Email, string PasswordHash);
+    private sealed record AuthCredentials(string Email, string Name, string Password);
     public async Task<ErrorOr<ProviderAuthResult>> AuthenticateAsync(string credentials, CancellationToken cancellationToken = default)
 {
     var credentialsObj = System.Text.Json.JsonSerializer.Deserialize<AuthCredentials>(credentials);
     
-    string providedPassword = credentialsObj?.Password;
+    string? providedPassword = credentialsObj?.Password;
     if (string.IsNullOrEmpty(providedPassword))
     {
         return Error.Validation("Password", "Password is required.");

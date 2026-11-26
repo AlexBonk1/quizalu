@@ -159,7 +159,7 @@ public class AuthService
             return new UserSession();
 
         var idStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        Guid.TryParse(idStr, out var userId);
+        var userId = Guid.TryParse(idStr, out var parsedId) ? parsedId : Guid.Empty;
 
         var isGuest = await _localStorage.GetAsync<bool>("is_guest");
         var guestDisplayName = await _localStorage.GetAsync<string>("guest_display_name");

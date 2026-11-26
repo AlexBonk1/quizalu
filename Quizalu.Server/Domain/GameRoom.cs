@@ -86,7 +86,7 @@ public class GameRoom
         if (State != GameState.Lobby)
             return Error.Validation("GameRoom.InvalidState", "Game is already in progress or finished.");
 
-        if (!_questions.Any())
+        if (_questions.Count == 0)
         {
             State = GameState.NeedsMoreQuestions;
             return Result.Success;
@@ -126,11 +126,11 @@ public class GameRoom
     }
     public ErrorOr<Success> LoadNextQuestionChunk(IEnumerable<Question> newQuestions)
     {
-        if (Options.FiniteQuestions && _questions.Any())
+        if (Options.FiniteQuestions && _questions.Count > 0)
             return Error.Validation("GameRoom.InvalidState", "Cannot load more chunks in a finite game.");
 
         var questionsList = newQuestions.ToList();
-        if (!questionsList.Any())
+        if (questionsList.Count == 0)
         {
             FinishGame();
             return Result.Success;
