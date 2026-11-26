@@ -52,7 +52,7 @@
 .guest-toggle.active {
     background: var(--accent-soft);
     border-color: rgba(76, 168, 137, 0.35);
-    color: #2E7D63;
+    color: var(--accent-text);
 }
 
 .guest-toggle-dot {

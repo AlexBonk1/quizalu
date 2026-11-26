@@ -369,21 +369,21 @@
     <div class="qz-modal-backdrop" @onclick="@(() => _categoryToDelete = null)">
         <div class="qz-modal" style="max-width: 440px;" @onclick:stopPropagation="true">
             <div class="qz-modal-header">
-                <h2 class="qz-modal-title">Удалить категорию?</h2>
+                <h2 class="qz-modal-title">Удалить категорию «@_categoryToDelete.Name»?</h2>
                 <button class="qz-btn qz-btn-ghost qz-btn-sm" @onclick="@(() => _categoryToDelete = null)">✕</button>
             </div>
 
             <p style="margin: 0 0 20px; font-size: 14px; color: var(--text-secondary); line-height: 1.55;">
-                Вы уверены, что хотите удалить категорию <strong>«@_categoryToDelete.Name»</strong>?
-                Все вопросы внутри этой категории также будут безвозвратно удалены.
+                Вместе с категорией <strong>@_categoryToDelete.Name</strong> будут безвозвратно удалены
+                <strong>все вопросы</strong>, которые к ней привязаны. Вы уверены?
             </p>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px;">
-                <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _categoryToDelete = null)" disabled="@_isBusy">
+                <button type="button" class="qz-btn qz-btn-secondary" @onclick="@(() => _categoryToDelete = null)">
                     Отмена
                 </button>
-                <button type="button" class="qz-btn qz-btn-danger-soft" @onclick="ConfirmDeleteCategoryAsync" disabled="@_isBusy">
-                    @(_isBusy ? "Удаляем..." : "Удалить категорию и вопросы")
+                <button type="button" class="qz-btn qz-btn-danger-soft" disabled="@_isBusy" @onclick="ConfirmDeleteCategoryAsync">
+                    @(_isBusy ? "Удаляем..." : "Удалить всё")
                 </button>
             </div>
         </div>

@@ -87,12 +87,49 @@ window.quizaluUi = {
             el.scrollTop = el.scrollHeight;
         }
     },
-    focusElement: (elementId) => {
+    focusElement: (elementId, desktopOnly) => {
+        if (desktopOnly && window.innerWidth <= 820) return;
         const el = document.getElementById(elementId);
         if (el) {
             el.focus();
             const len = el.value ? el.value.length : 0;
             try { el.setSelectionRange(len, len); } catch { }
+        }
+    },
+    bindMobileInputFocus: (inputId, layoutSelector) => {
+        const input = document.getElementById(inputId);
+        const layout = document.querySelector(layoutSelector);
+        if (!input || !layout || input.dataset.mobileBound === "1") return;
+        input.dataset.mobileBound = "1";
+
+        const updateHeight = () => {
+            const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+            document.documentElement.style.setProperty("--app-height", `${Math.round(h)}px`);
+        };
+        updateHeight();
+
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", updateHeight);
+        }
+        window.addEventListener("resize", updateHeight);
+
+        input.addEventListener("focus", () => {
+            layout.classList.add("mobile-input-focused");
+            updateHeight();
+        });
+
+        input.addEventListener("blur", () => {
+            layout.classList.remove("mobile-input-focused");
+            updateHeight();
+        });
+
+        const leftPane = layout.querySelector(".game-left");
+        if (leftPane) {
+            leftPane.addEventListener("pointerdown", () => {
+                if (window.innerWidth <= 820 && document.activeElement === input) {
+                    input.blur();
+                }
+            });
         }
     },
     bindMinecraftSlashKeys: (elementId) => {
